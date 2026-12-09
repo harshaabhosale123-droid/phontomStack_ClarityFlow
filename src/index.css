@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --cf-bg-main: #071321;
+    --cf-bg-header: #101E30;
+    --cf-bg-card: #15263B;
+    --cf-bg-card-secondary: #192C42;
+    --cf-cyan: #42DDF2;
+    --cf-purple: #A18BFF;
+    --cf-text-main: #FFFFFF;
+    --cf-text-secondary: #AAB9CC;
+    --cf-border: rgba(148, 163, 184, 0.16);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #071321;
+    color: #FFFFFF;
+  }
+}
+
+.font-serif-display {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+.font-mono-data {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-cyan-btn {
+  background: linear-gradient(135deg, #42DDF2 0%, #23B5D3 100%);
+  color: #071321;
+  box-shadow: 0 0 28px rgba(66, 221, 242, 0.28);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
+}
+
+.cf-cyan-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 0 36px rgba(66, 221, 242, 0.42);
+  transform: translateY(-1px);
+}
+
+.cf-cyan-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.cf-card {
+  background-color: #15263B;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.55);
+}
+
+.cf-card-secondary {
+  background-color: #192C42;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+@keyframes cf-float-slow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.cf-float-slow {
+  animation: cf-float-slow 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-float-slow {
+    animation: none;
+  }
+}
+

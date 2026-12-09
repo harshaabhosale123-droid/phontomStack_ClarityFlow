@@ -1,0 +1,374 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function ownsParentProject(projectId) {
+      return isValidId(projectId)
+        && exists(/databases/$(database)/documents/projects/$(projectId))
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerUid == request.auth.uid;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'accountType', 'plan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'profileImage', 'accountType', 'plan', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isBoundedString(data.fullName, 1, 120)
+        && isBoundedString(data.email, 3, 200)
+        && (!('profileImage' in data) || isBoundedString(data.profileImage, 0, 500))
+        && data.accountType in ['freelancer', 'agency', 'consultant']
+        && data.plan in ['starter', 'professional', 'agency']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data, clientId) {
+      return data.keys().hasAll(['clientId', 'ownerUid', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clientId', 'ownerUid', 'name', 'company', 'email', 'notes', 'createdAt', 'updatedAt'])
+        && data.clientId == clientId
+        && data.ownerUid == request.auth.uid
+        && isBoundedString(data.name, 1, 120)
+        && (!('company' in data) || isBoundedString(data.company, 0, 120))
+        && (!('email' in data) || isBoundedString(data.email, 0, 200))
+        && (!('notes' in data) || isBoundedString(data.notes, 0, 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll(['projectId', 'ownerUid', 'projectName', 'clientName', 'projectDescription', 'projectStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['projectId', 'ownerUid', 'projectName', 'clientId', 'clientName', 'clientEmail', 'projectDescription', 'projectStatus', 'createdAt', 'updatedAt'])
+        && data.projectId == projectId
+        && data.ownerUid == request.auth.uid
+        && isBoundedString(data.projectName, 1, 160)
+        && (!('clientId' in data) || isBoundedString(data.clientId, 0, 128))
+        && isBoundedString(data.clientName, 1, 120)
+        && (!('clientEmail' in data) || isBoundedString(data.clientEmail, 0, 200))
+        && isBoundedString(data.projectDescription, 0, 15000)
+        && data.projectStatus in ['draft', 'analyzing', 'clarifying', 'approved', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalysis(data, analysisId) {
+      return data.keys().hasAll(['analysisId', 'ownerUid', 'projectId', 'originalClientRequest', 'structuredAnalysis', 'resolvedQuestionIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['analysisId', 'ownerUid', 'projectId', 'originalClientRequest', 'structuredAnalysis', 'internalNotes', 'resolvedQuestionIds', 'createdAt', 'updatedAt'])
+        && data.analysisId == analysisId
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.projectId)
+        && isBoundedString(data.originalClientRequest, 1, 35000)
+        && data.structuredAnalysis is map
+        && data.structuredAnalysis.keys().hasAll(['projectOverview', 'requirements', 'contradictions', 'clarificationQuestions', 'requestedDeliverables'])
+        && data.structuredAnalysis.keys().hasOnly(['projectOverview', 'clientObjectives', 'requirements', 'missingInformation', 'contradictions', 'requestedDeliverables', 'knownConstraints', 'unresolvedDecisions', 'clarificationQuestions', 'promptInjectionGuard', 'analyzedAt'])
+        && (!('internalNotes' in data) || isBoundedString(data.internalNotes, 0, 10000))
+        && data.resolvedQuestionIds is list
+        && data.resolvedQuestionIds.size() <= 100
+        && (data.resolvedQuestionIds.size() == 0 || data.resolvedQuestionIds[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScopeVersion(data, versionId) {
+      return data.keys().hasAll(['versionId', 'ownerUid', 'projectId', 'versionNumber', 'approvedScope', 'approvalStatus', 'approvedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['versionId', 'ownerUid', 'projectId', 'versionNumber', 'approvedScope', 'approvalStatus', 'notes', 'approvedAt', 'createdAt', 'updatedAt'])
+        && data.versionId == versionId
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.projectId)
+        && data.versionNumber is int
+        && data.versionNumber >= 1
+        && data.versionNumber <= 10000
+        && data.approvedScope is list
+        && data.approvedScope.size() >= 1
+        && data.approvedScope.size() <= 100
+        && data.approvedScope[0] is map
+        && data.approvalStatus in ['approved', 'superseded']
+        && (!('notes' in data) || isBoundedString(data.notes, 0, 3000))
+        && data.approvedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChangeRequest(data, changeRequestId) {
+      return data.keys().hasAll(['changeRequestId', 'ownerUid', 'projectId', 'scopeVersionId', 'originalRequest', 'detectedChanges', 'status', 'freelancerDecision', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['changeRequestId', 'ownerUid', 'projectId', 'scopeVersionId', 'originalRequest', 'detectedChanges', 'status', 'freelancerDecision', 'decisionNotes', 'createdAt', 'updatedAt'])
+        && data.changeRequestId == changeRequestId
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.scopeVersionId)
+        && isBoundedString(data.originalRequest, 1, 20000)
+        && data.detectedChanges is list
+        && data.detectedChanges.size() <= 50
+        && (data.detectedChanges.size() == 0 || data.detectedChanges[0] is map)
+        && data.status in ['pending_review', 'reviewed', 'resolved']
+        && data.freelancerDecision in ['pending', 'approved_new_version', 'declined', 'clarification_requested']
+        && (!('decisionNotes' in data) || isBoundedString(data.decisionNotes, 0, 3000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProposal(data, proposalId) {
+      return data.keys().hasAll(['proposalId', 'ownerUid', 'projectId', 'title', 'overview', 'confirmedScope', 'deliverables', 'exclusions', 'assumptions', 'milestones', 'revisionPolicy', 'price', 'paymentTerms', 'timeline', 'acceptanceTerms', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['proposalId', 'ownerUid', 'projectId', 'title', 'overview', 'confirmedScope', 'deliverables', 'exclusions', 'assumptions', 'milestones', 'revisionPolicy', 'price', 'paymentTerms', 'timeline', 'acceptanceTerms', 'status', 'createdAt', 'updatedAt'])
+        && data.proposalId == proposalId
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.projectId)
+        && isBoundedString(data.title, 1, 200)
+        && isBoundedString(data.overview, 0, 8000)
+        && data.confirmedScope is list && data.confirmedScope.size() <= 100
+        && (data.confirmedScope.size() == 0 || data.confirmedScope[0] is string)
+        && data.deliverables is list && data.deliverables.size() <= 100
+        && (data.deliverables.size() == 0 || data.deliverables[0] is string)
+        && data.exclusions is list && data.exclusions.size() <= 50
+        && (data.exclusions.size() == 0 || data.exclusions[0] is string)
+        && data.assumptions is list && data.assumptions.size() <= 50
+        && (data.assumptions.size() == 0 || data.assumptions[0] is string)
+        && data.milestones is list && data.milestones.size() <= 30
+        && (data.milestones.size() == 0 || data.milestones[0] is map)
+        && isBoundedString(data.revisionPolicy, 0, 2000)
+        && isBoundedString(data.price, 0, 200)
+        && isBoundedString(data.paymentTerms, 0, 1000)
+        && isBoundedString(data.timeline, 0, 1000)
+        && isBoundedString(data.acceptanceTerms, 0, 2000)
+        && data.status in ['draft', 'ready']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIntakeLink(data, linkId) {
+      return data.keys().hasAll(['linkId', 'ownerUid', 'projectId', 'tokenHash', 'label', 'revoked', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['linkId', 'ownerUid', 'projectId', 'tokenHash', 'label', 'revoked', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.linkId == linkId
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.projectId)
+        && isBoundedString(data.tokenHash, 64, 128)
+        && isBoundedString(data.label, 1, 120)
+        && data.revoked is bool
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().plan == 'starter'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().plan == existing().plan
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'profileImage', 'accountType', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /clients/{clientId} {
+      allow get: if isSignedIn() && isValidId(clientId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(clientId)
+        && isValidClient(incoming(), clientId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(clientId)
+        && isValidClient(incoming(), clientId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().clientId == existing().clientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'company', 'email', 'notes', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(clientId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'clientId', 'clientName', 'clientEmail', 'projectDescription', 'projectStatus', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(projectId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /analyses/{analysisId} {
+      allow get: if isSignedIn() && isValidId(analysisId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(analysisId)
+        && isValidAnalysis(incoming(), analysisId)
+        && ownsParentProject(incoming().projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(analysisId)
+        && isValidAnalysis(incoming(), analysisId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().analysisId == existing().analysisId
+        && incoming().projectId == existing().projectId
+        && incoming().originalClientRequest == existing().originalClientRequest
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['structuredAnalysis', 'internalNotes', 'resolvedQuestionIds', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(analysisId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /scopeVersions/{versionId} {
+      allow get: if isSignedIn() && isValidId(versionId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(versionId)
+        && isValidScopeVersion(incoming(), versionId)
+        && ownsParentProject(incoming().projectId)
+        && incoming().approvalStatus == 'approved'
+        && incoming().approvedAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(versionId)
+        && isValidScopeVersion(incoming(), versionId)
+        && existing().ownerUid == request.auth.uid
+        && existing().approvalStatus == 'approved'
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().versionId == existing().versionId
+        && incoming().projectId == existing().projectId
+        && incoming().versionNumber == existing().versionNumber
+        && incoming().approvedScope == existing().approvedScope
+        && incoming().approvedAt == existing().approvedAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().approvalStatus == 'superseded'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(versionId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /changeRequests/{changeRequestId} {
+      allow get: if isSignedIn() && isValidId(changeRequestId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(changeRequestId)
+        && isValidChangeRequest(incoming(), changeRequestId)
+        && ownsParentProject(incoming().projectId)
+        && incoming().status == 'pending_review'
+        && incoming().freelancerDecision == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(changeRequestId)
+        && isValidChangeRequest(incoming(), changeRequestId)
+        && existing().ownerUid == request.auth.uid
+        && existing().status != 'resolved'
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().changeRequestId == existing().changeRequestId
+        && incoming().projectId == existing().projectId
+        && incoming().scopeVersionId == existing().scopeVersionId
+        && incoming().originalRequest == existing().originalRequest
+        && incoming().detectedChanges == existing().detectedChanges
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'freelancerDecision', 'decisionNotes', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(changeRequestId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /proposals/{proposalId} {
+      allow get: if isSignedIn() && isValidId(proposalId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(proposalId)
+        && isValidProposal(incoming(), proposalId)
+        && ownsParentProject(incoming().projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(proposalId)
+        && isValidProposal(incoming(), proposalId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().proposalId == existing().proposalId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'overview', 'confirmedScope', 'deliverables', 'exclusions', 'assumptions', 'milestones', 'revisionPolicy', 'price', 'paymentTerms', 'timeline', 'acceptanceTerms', 'status', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(proposalId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /intakeLinks/{linkId} {
+      allow get: if isSignedIn() && isValidId(linkId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(linkId)
+        && isValidIntakeLink(incoming(), linkId)
+        && ownsParentProject(incoming().projectId)
+        && incoming().revoked == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(linkId)
+        && isValidIntakeLink(incoming(), linkId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().linkId == existing().linkId
+        && incoming().projectId == existing().projectId
+        && incoming().tokenHash == existing().tokenHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(linkId) && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

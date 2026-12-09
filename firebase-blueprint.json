@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated ClarityFlow freelancer or agency user profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "profileImage": { "type": "string", "maxLength": 500 },
+        "accountType": { "type": "string", "enum": ["freelancer", "agency", "consultant"] },
+        "plan": { "type": "string", "enum": ["starter", "professional", "agency"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "accountType", "plan", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Freelancer client record owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "company": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "ownerUid", "name", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Freelancer project record containing brief metadata and status.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientEmail": { "type": "string", "maxLength": 200 },
+        "projectDescription": { "type": "string", "maxLength": 15000 },
+        "projectStatus": { "type": "string", "enum": ["draft", "analyzing", "clarifying", "approved", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "ownerUid", "projectName", "clientName", "projectDescription", "projectStatus", "createdAt", "updatedAt"]
+    },
+    "Analysis": {
+      "title": "Analysis",
+      "description": "AI-generated and evidence-verified project brief analysis record.",
+      "type": "object",
+      "properties": {
+        "analysisId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originalClientRequest": { "type": "string", "minLength": 1, "maxLength": 35000 },
+        "structuredAnalysis": { "type": "object", "description": "Validated structured analysis map." },
+        "internalNotes": { "type": "string", "maxLength": 10000 },
+        "resolvedQuestionIds": { "type": "array", "description": "Resolved clarification question IDs." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["analysisId", "ownerUid", "projectId", "originalClientRequest", "structuredAnalysis", "resolvedQuestionIds", "createdAt", "updatedAt"]
+    },
+    "ScopeVersion": {
+      "title": "ScopeVersion",
+      "description": "Immutable-content approved scope baseline version for a project.",
+      "type": "object",
+      "properties": {
+        "versionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionNumber": { "type": "integer" },
+        "approvedScope": { "type": "array", "description": "Approved scope item objects." },
+        "approvalStatus": { "type": "string", "enum": ["approved", "superseded"] },
+        "notes": { "type": "string", "maxLength": 3000 },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["versionId", "ownerUid", "projectId", "versionNumber", "approvedScope", "approvalStatus", "approvedAt", "createdAt", "updatedAt"]
+    },
+    "ChangeRequest": {
+      "title": "ChangeRequest",
+      "description": "Client change request evaluated by Scope Guard against an approved baseline.",
+      "type": "object",
+      "properties": {
+        "changeRequestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scopeVersionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originalRequest": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "detectedChanges": { "type": "array", "description": "Detected scope deltas." },
+        "status": { "type": "string", "enum": ["pending_review", "reviewed", "resolved"] },
+        "freelancerDecision": { "type": "string", "enum": ["pending", "approved_new_version", "declined", "clarification_requested"] },
+        "decisionNotes": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["changeRequestId", "ownerUid", "projectId", "scopeVersionId", "originalRequest", "detectedChanges", "status", "freelancerDecision", "createdAt", "updatedAt"]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Freelancer-confirmed project proposal and Scope of Work.",
+      "type": "object",
+      "properties": {
+        "proposalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "overview": { "type": "string", "maxLength": 8000 },
+        "confirmedScope": { "type": "array" },
+        "deliverables": { "type": "array" },
+        "exclusions": { "type": "array" },
+        "assumptions": { "type": "array" },
+        "milestones": { "type": "array" },
+        "revisionPolicy": { "type": "string", "maxLength": 2000 },
+        "price": { "type": "string", "maxLength": 200 },
+        "paymentTerms": { "type": "string", "maxLength": 1000 },
+        "timeline": { "type": "string", "maxLength": 1000 },
+        "acceptanceTerms": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["draft", "ready"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["proposalId", "ownerUid", "projectId", "title", "overview", "confirmedScope", "deliverables", "exclusions", "assumptions", "milestones", "revisionPolicy", "price", "paymentTerms", "timeline", "acceptanceTerms", "status", "createdAt", "updatedAt"]
+    },
+    "IntakeLink": {
+      "title": "IntakeLink",
+      "description": "Hashed intake token metadata owned by freelancer.",
+      "type": "object",
+      "properties": {
+        "linkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tokenHash": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "revoked": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["linkId", "ownerUid", "projectId", "tokenHash", "label", "revoked", "expiresAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile documents."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Private client records owned by a freelancer."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Private freelancer projects."
+    },
+    "/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/Analysis" },
+      "description": "Structured brief analyses linked to a user-owned project."
+    },
+    "/scopeVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/ScopeVersion" },
+      "description": "Approved scope baseline versions linked to a user-owned project."
+    },
+    "/changeRequests/{changeRequestId}": {
+      "schema": { "$ref": "#/entities/ChangeRequest" },
+      "description": "Scope Guard change requests linked to a user-owned project."
+    },
+    "/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "Proposals and Scope of Work documents linked to a user-owned project."
+    },
+    "/intakeLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/IntakeLink" },
+      "description": "Hashed client intake link records owned by the freelancer."
+    }
+  }
+}

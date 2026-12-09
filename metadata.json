@@ -1,0 +1,6 @@
+{
+  "name": "ClarityFlow",
+  "description": "AI-powered project brief analysis, freelancer workflow, and project scope protection SaaS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

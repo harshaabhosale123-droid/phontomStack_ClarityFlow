@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import {
+  detectConditionalLanguage,
+  sanitizeAndVerifyAnalysis,
+  sanitizeAndVerifyScopeGuard,
+  verifyExactQuotation,
+} from '../src/shared/analysisEngine';
+import { RawAnalysisSchema, RawScopeGuardSchema } from '../src/shared/schemas';
+
+const SAMPLE_CLIENT_REQUEST = [
+  'We need a responsive five-page marketing website with a contact form.',
+  'If the budget allows, we may need an online booking calendar.',
+  'Launch must happen in two weeks, though we also need custom multi-region ERP integration.',
+  'Do not include any extra pages unless approved.',
+].join(' ');
+
+describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
+  it('verifies exact verbatim quotations and rejects altered quotes', () => {
+    expect(
+      verifyExactQuotation(
+        SAMPLE_CLIENT_REQUEST,
+        'We need a responsive five-page marketing website with a contact form.',
+      ),
+    ).toBe(true);
+
+    expect(
+      verifyExactQuotation(
+        SAMPLE_CLIENT_REQUEST,
+        'We need a 5 page responsive marketing site.',
+      ),
+    ).toBe(false);
+  });
+
+  it('downgrades CONFIRMED requirements with unverified quotations to UNCLEAR', () => {
+    const raw = RawAnalysisSchema.parse({
+      projectOverview: {
+        summary: 'Marketing website with contact form.',
+        supportingEvidence: 'We need a responsive five-page marketing website with a contact form.',
+      },
+      clientObjectives: [
+        {
+          text: 'Build a five-page website',
+          supportingEvidence: 'We need a responsive five-page marketing website with a contact form.',
+        },
+      ],
+      requirements: [
+        {
+          id: 'REQ-1',
+          description: 'Responsive five-page marketing website',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'We need a responsive five-page marketing website with a contact form.',
+          isConditional: false,
+          explanation: 'Explicitly requested.',
+        },
+        {
+          id: 'REQ-2',
+          description: 'Include blog CMS',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'Client definitely requested a blog CMS.',
+          isConditional: false,
+          explanation: 'AI hallucinated quote.',
+        },
+      ],
+      missingInformation: [],
+      contradictions: [],
+      requestedDeliverables: [],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [],
+    });
+
+    const verified = sanitizeAndVerifyAnalysis(SAMPLE_CLIENT_REQUEST, raw);
+    expect(verified.requirements[0].classification).toBe('CONFIRMED');
+    expect(verified.requirements[0].evidenceVerified).toBe(true);
+    expect(verified.requirements[1].classification).toBe('UNCLEAR');
+    expect(verified.requirements[1].evidenceVerified).toBe(false);
+  });
+
+  it('prevents conditional requirements from ever being marked CONFIRMED', () => {
+    const cond = detectConditionalLanguage('If the budget allows, we may need an online booking calendar.');
+    expect(cond.isConditional).toBe(true);
+
+    const raw = RawAnalysisSchema.parse({
+      projectOverview: {
+        summary: 'Marketing site',
+        supportingEvidence: 'We need a responsive five-page marketing website with a contact form.',
+      },
+      clientObjectives: [],
+      requirements: [
+        {
+          id: 'REQ-3',
+          description: 'Online booking calendar',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'If the budget allows, we may need an online booking calendar.',
+          isConditional: false,
+          explanation: 'Booking calendar.',
+        },
+      ],
+      missingInformation: [],
+      contradictions: [],
+      requestedDeliverables: [
+        {
+          id: 'DEL-1',
+          name: 'Booking Calendar',
+          description: 'Optional booking calendar if budget allows',
+          supportingEvidence: 'If the budget allows, we may need an online booking calendar.',
+          status: 'CONFIRMED',
+        },
+      ],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [],
+    });
+
+    const verified = sanitizeAndVerifyAnalysis(SAMPLE_CLIENT_REQUEST, raw);
+    expect(verified.requirements[0].isConditional).toBe(true);
+    expect(verified.requirements[0].classification).toBe('UNCLEAR');
+    expect(verified.requestedDeliverables[0].status).toBe('CONDITIONAL');
+  });
+
+  it('verifies both contradiction quotations separately', () => {
+    const raw = RawAnalysisSchema.parse({
+      projectOverview: {
+        summary: 'Website',
+        supportingEvidence: 'We need a responsive five-page marketing website with a contact form.',
+      },
+      clientObjectives: [],
+      requirements: [],
+      missingInformation: [],
+      contradictions: [
+        {
+          id: 'CON-1',
+          firstStatement: 'Two-week launch constraint',
+          firstEvidenceQuotation: 'Launch must happen in two weeks,',
+          secondStatement: 'Custom multi-region ERP integration',
+          secondEvidenceQuotation: 'custom multi-region ERP integration.',
+          explanation: 'Timeline conflicts with ERP complexity.',
+          clarificationQuestion: 'Should ERP integration move to phase 2?',
+        },
+        {
+          id: 'CON-2',
+          firstStatement: 'Valid first quote',
+          firstEvidenceQuotation: 'Launch must happen in two weeks,',
+          secondStatement: 'Nonexistent second quote',
+          secondEvidenceQuotation: 'This sentence is not in the request.',
+          explanation: 'Partial match test.',
+          clarificationQuestion: 'Please clarify.',
+        },
+      ],
+      requestedDeliverables: [],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [],
+    });
+
+    const verified = sanitizeAndVerifyAnalysis(SAMPLE_CLIENT_REQUEST, raw);
+    expect(verified.contradictions[0].firstQuoteVerified).toBe(true);
+    expect(verified.contradictions[0].secondQuoteVerified).toBe(true);
+    expect(verified.contradictions[0].sourceQuotesVerified).toBe(true);
+
+    expect(verified.contradictions[1].firstQuoteVerified).toBe(true);
+    expect(verified.contradictions[1].secondQuoteVerified).toBe(false);
+    expect(verified.contradictions[1].sourceQuotesVerified).toBe(false);
+  });
+
+  it('enforces Scope Guard non-auto-approval and quote verification', () => {
+    const newReq = 'Please add three additional landing pages and an online payment gateway.';
+    const raw = RawScopeGuardSchema.parse({
+      detectedChanges: [
+        {
+          id: 'CHG-1',
+          summary: 'Three additional landing pages',
+          newRequestQuotation: 'add three additional landing pages',
+          relatedApprovedScopeItem: 'Five website pages',
+          reason: 'Expands approved page count.',
+          classification: 'NEW_SCOPE',
+          suggestedClarificationQuestion: 'Should we add a change order for the 3 extra pages?',
+        },
+        {
+          id: 'CHG-2',
+          summary: 'Unverified in-scope claim',
+          newRequestQuotation: 'Already agreed earlier',
+          relatedApprovedScopeItem: 'Contact form',
+          reason: 'Unverified quote.',
+          classification: 'IN_SCOPE',
+          suggestedClarificationQuestion: 'Please confirm.',
+        },
+      ],
+    });
+
+    const evaluated = sanitizeAndVerifyScopeGuard(newReq, raw);
+    expect(evaluated.autoApproved).toBe(false);
+    expect(evaluated.baselineModified).toBe(false);
+    expect(evaluated.requiresFreelancerDecision).toBe(true);
+    expect(evaluated.detectedChanges[0].quoteVerified).toBe(true);
+    expect(evaluated.detectedChanges[0].classification).toBe('NEW_SCOPE');
+    expect(evaluated.detectedChanges[1].quoteVerified).toBe(false);
+    expect(evaluated.detectedChanges[1].classification).toBe('UNCLEAR');
+  });
+});
