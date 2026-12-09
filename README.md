@@ -52,42 +52,6 @@ ClarityFlow helps freelancers, independent developers, designers, digital agenci
 
 ---
 
-## Development & Verification Commands
-
-```bash
-# Install dependencies
-npm install
-
-# Run full-stack development server (Express + Vite on port 3000)
-npm run dev
-
-# Run TypeScript type check
-npm run lint
-
-# Lint Firestore Security Rules
-npm run lint:rules
-
-# Run automated unit & server security tests
-npm test
-
-# Build production frontend bundle
-npm run build
-
-# Run production server (after npm run build)
-NODE_ENV=production npm start
-```
-
----
-
-## Deployment Instructions
-
-1. Configure `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`) in your hosting environment secrets.
-2. Deploy `firestore.rules` to your Firebase project (`firebase deploy --only firestore:rules` or via AI Studio DeployRules).
-3. Run `npm run build` to compile the Vite frontend into `dist/`.
-4. Start the server with `NODE_ENV=production npm start` (`node server.ts` listening on `PORT=3000`).
-
----
-
 ## Known Limitations
 
 - **External Public Intake Submission**: Freelancers can generate high-entropy SHA-256 hashed intake token metadata inside Firestore (`/intakeLinks`), but unauthenticated public client submission endpoints remain disabled until Firebase Admin service account IAM access is configured on a user-owned Google Cloud project.
