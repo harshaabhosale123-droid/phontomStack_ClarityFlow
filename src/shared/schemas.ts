@@ -23,6 +23,25 @@ export const MissingCategorySchema = z.enum([
   'Acceptance criteria',
 ]);
 
+function addDuplicateIdIssues(
+  items: ReadonlyArray<{ id: string }>,
+  ctx: z.RefinementCtx,
+  fieldPath: string,
+) {
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    const normalized = item.id.trim().toLowerCase();
+    if (seen.has(normalized)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [fieldPath, index, 'id'],
+        message: `Duplicate ID "${item.id}" in ${fieldPath}. Item IDs must be unique.`,
+      });
+    }
+    seen.add(normalized);
+  });
+}
+
 export const RawAnalysisSchema = z.object({
   projectOverview: z.object({
     summary: z.string().min(1).max(4000),
@@ -101,6 +120,11 @@ export const RawAnalysisSchema = z.object({
       }),
     )
     .max(40),
+}).superRefine((data, ctx) => {
+  addDuplicateIdIssues(data.requirements, ctx, 'requirements');
+  addDuplicateIdIssues(data.contradictions, ctx, 'contradictions');
+  addDuplicateIdIssues(data.requestedDeliverables, ctx, 'requestedDeliverables');
+  addDuplicateIdIssues(data.clarificationQuestions, ctx, 'clarificationQuestions');
 });
 
 export type RawAnalysisOutput = z.infer<typeof RawAnalysisSchema>;
@@ -122,34 +146,42 @@ export const ScopeItemSchema = z.object({
   evidenceQuotation: z.string().max(1200).optional(),
 });
 
-export const ScopeGuardRequestSchema = z.object({
-  projectName: z.string().trim().max(160).optional(),
-  approvedScope: z
-    .array(ScopeItemSchema)
-    .min(1, 'At least one approved scope item is required.')
-    .max(100),
-  newClientRequest: z
-    .string()
-    .trim()
-    .min(5, 'New client request must be at least 5 characters.')
-    .max(20000, 'New client request exceeds the 20,000-character limit.'),
-});
+export const ScopeGuardRequestSchema = z
+  .object({
+    projectName: z.string().trim().max(160).optional(),
+    approvedScope: z
+      .array(ScopeItemSchema)
+      .min(1, 'At least one approved scope item is required.')
+      .max(100),
+    newClientRequest: z
+      .string()
+      .trim()
+      .min(5, 'New client request must be at least 5 characters.')
+      .max(20000, 'New client request exceeds the 20,000-character limit.'),
+  })
+  .superRefine((data, ctx) => {
+    addDuplicateIdIssues(data.approvedScope, ctx, 'approvedScope');
+  });
 
-export const RawScopeGuardSchema = z.object({
-  detectedChanges: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(40),
-        summary: z.string().min(1).max(400),
-        newRequestQuotation: z.string().max(1000),
-        relatedApprovedScopeItem: z.string().max(300).nullable(),
-        reason: z.string().min(1).max(1000),
-        classification: ScopeChangeClassificationSchema,
-        suggestedClarificationQuestion: z.string().min(1).max(600),
-      }),
-    )
-    .max(50),
-});
+export const RawScopeGuardSchema = z
+  .object({
+    detectedChanges: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(40),
+          summary: z.string().min(1).max(400),
+          newRequestQuotation: z.string().max(1000),
+          relatedApprovedScopeItem: z.string().max(300).nullable(),
+          reason: z.string().min(1).max(1000),
+          classification: ScopeChangeClassificationSchema,
+          suggestedClarificationQuestion: z.string().min(1).max(600),
+        }),
+      )
+      .max(50),
+  })
+  .superRefine((data, ctx) => {
+    addDuplicateIdIssues(data.detectedChanges, ctx, 'detectedChanges');
+  });
 
 export type RawScopeGuardOutput = z.infer<typeof RawScopeGuardSchema>;
 
@@ -167,4 +199,55 @@ export const RawDraftProposalSchema = z.object({
   exclusions: z.array(z.string().min(1).max(500)).max(30),
   assumptions: z.array(z.string().min(1).max(500)).max(30),
   acceptanceTerms: z.string().min(1).max(2000),
+});
+
+export const ClarityChatPerspectiveSchema = z.enum(['freelancer', 'client', 'joint']);
+
+export const ClarityChatMessageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().trim().min(1).max(2000),
+});
+
+export const ClarityChatRequestSchema = z.object({
+  perspective: ClarityChatPerspectiveSchema.optional().default('joint'),
+  history: z.array(ClarityChatMessageSchema).max(10).optional().default([]),
+  message: z
+    .string()
+    .trim()
+    .min(2, 'Please enter at least 2 characters.')
+    .max(1200, 'Message exceeds the 1,200-character limit.'),
+});
+
+export type ClarityChatPerspective = z.infer<typeof ClarityChatPerspectiveSchema>;
+export type ClarityChatRequest = z.infer<typeof ClarityChatRequestSchema>;
+
+export const MailCategorySchema = z.enum([
+  'clarification',
+  'proposal',
+  'scope_notice',
+  'client_reply',
+  'general',
+]);
+
+export const DraftMailRequestSchema = z.object({
+  projectName: z.string().trim().min(1).max(160),
+  clientName: z.string().trim().min(1).max(120),
+  freelancerName: z.string().trim().max(120).optional(),
+  category: MailCategorySchema,
+  overviewSummary: z.string().trim().max(3000).optional(),
+  openQuestions: z.array(z.string().trim().max(500)).max(25).optional(),
+  confirmedScope: z.array(z.string().trim().max(500)).max(50).optional(),
+  customContext: z.string().trim().max(2500).optional(),
+});
+
+export const RawDraftMailSchema = z.object({
+  subject: z.string().trim().min(3).max(200),
+  body: z.string().trim().min(10).max(5000),
+});
+
+export const SendMailRequestSchema = z.object({
+  recipientEmail: z.string().trim().email('Valid recipient email is required.').max(200),
+  recipientName: z.string().trim().min(1).max(120),
+  subject: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(8000),
 });

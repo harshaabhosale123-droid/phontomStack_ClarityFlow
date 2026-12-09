@@ -9,11 +9,14 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
 import {
   createProject,
-  deleteProject,
+  deleteProjectCascade,
   formatFirestoreDate,
+  inspectProjectDependencies,
+  type ProjectDependencySummary,
   updateProject,
 } from '../../lib/firestoreService';
 import type { AnalysisRecord, ClientRecord, ProjectRecord, ProjectStatus } from '../../shared/types';
@@ -55,6 +58,8 @@ export function ProjectsView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [loadingDependencies, setLoadingDependencies] = useState(false);
+  const [deleteSummary, setDeleteSummary] = useState<ProjectDependencySummary | null>(null);
 
   React.useEffect(() => {
     if (openCreateModalSignal > 0) {
@@ -151,12 +156,29 @@ export function ProjectsView({
     }
   };
 
+  const initiateDelete = async (projectId: string) => {
+    setConfirmDeleteId(projectId);
+    setDeleteSummary(null);
+    setLoadingDependencies(true);
+    setError(null);
+    try {
+      const summary = await inspectProjectDependencies(ownerUid, projectId);
+      setDeleteSummary(summary);
+    } catch (err) {
+      setError(formatFriendlyFirestoreError(err));
+      setConfirmDeleteId(null);
+    } finally {
+      setLoadingDependencies(false);
+    }
+  };
+
   const handleDelete = async (projectId: string) => {
     setSaving(true);
     setError(null);
     try {
-      await deleteProject(projectId);
+      await deleteProjectCascade(ownerUid, projectId);
       setConfirmDeleteId(null);
+      setDeleteSummary(null);
       await onRefresh();
     } catch (err) {
       setError(formatFriendlyFirestoreError(err));
@@ -200,12 +222,20 @@ export function ProjectsView({
         </div>
       )}
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="cf-card rounded-2xl p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">
-              {editingProject ? 'Edit Project' : 'Create New Project'}
-            </h3>
+      <AnimatePresence>
+        {showForm && (
+          <motion.form
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            onSubmit={handleSubmit}
+            className="cf-card cf-gloss-sheen rounded-2xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">
+                {editingProject ? 'Edit Project' : 'Create New Project'}
+              </h3>
             <button
               type="button"
               onClick={() => setShowForm(false)}
@@ -225,7 +255,7 @@ export function ProjectsView({
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
                 placeholder="B2B SaaS Onboarding Redesign"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
 
@@ -234,7 +264,7 @@ export function ProjectsView({
               <select
                 value={selectedClientId}
                 onChange={(e) => handleSelectClient(e.target.value)}
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               >
                 <option value="">Manual client entry</option>
                 {clients.map((c) => (
@@ -254,7 +284,7 @@ export function ProjectsView({
                 value={clientName}
                 onChange={(e) => setClientName(e.target.value)}
                 placeholder="Acme Logistics"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
 
@@ -266,7 +296,7 @@ export function ProjectsView({
                 value={clientEmail}
                 onChange={(e) => setClientEmail(e.target.value)}
                 placeholder="contact@acmelogistics.com"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
           </div>
@@ -280,7 +310,7 @@ export function ProjectsView({
                 value={projectDescription}
                 onChange={(e) => setProjectDescription(e.target.value)}
                 placeholder="High-level context or initial client request..."
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
 
@@ -289,7 +319,7 @@ export function ProjectsView({
               <select
                 value={projectStatus}
                 onChange={(e) => setProjectStatus(e.target.value as ProjectStatus)}
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               >
                 <option value="draft">Draft</option>
                 <option value="analyzing">Analyzing</option>
@@ -310,8 +340,9 @@ export function ProjectsView({
               <span>{editingProject ? 'Update Project' : 'Save Project'}</span>
             </button>
           </div>
-        </form>
-      )}
+          </motion.form>
+        )}
+      </AnimatePresence>
 
       {/* Search & Status Filter */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -322,7 +353,7 @@ export function ProjectsView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search projects or clients..."
-            className="w-full rounded-xl bg-[#15263B] border border-slate-400/20 pl-10 pr-3.5 py-2 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#42DDF2]"
+            className="cf-glass-input w-full rounded-xl pl-10 pr-3.5 py-2 text-sm text-white placeholder:text-slate-400"
           />
         </div>
 
@@ -335,7 +366,7 @@ export function ProjectsView({
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 statusFilter === status
                   ? 'bg-[#42DDF2]/15 text-[#42DDF2] border border-[#42DDF2]/35'
-                  : 'bg-[#15263B] text-[#AAB9CC] border border-slate-400/15 hover:text-white'
+                  : 'cf-card-secondary text-[#AAB9CC] hover:text-white'
               }`}
             >
               {status === 'all' ? 'All' : status.charAt(0).toUpperCase() + status.slice(1)}
@@ -358,7 +389,7 @@ export function ProjectsView({
           {filteredProjects.map((project) => {
             const analysisCount = analyses.filter((a) => a.projectId === project.projectId).length;
             return (
-              <div key={project.projectId} className="cf-card rounded-2xl p-5 space-y-3">
+              <div key={project.projectId} className="cf-card cf-glass-interactive rounded-2xl p-5 space-y-3">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -393,7 +424,7 @@ export function ProjectsView({
                     <button
                       type="button"
                       onClick={() => onOpenProject(project.projectId)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#192C42] text-white border border-slate-400/20 hover:border-[#42DDF2]/40 cursor-pointer"
+                      className="cf-glass-btn inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer"
                     >
                       <span>Details</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -421,7 +452,7 @@ export function ProjectsView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteId(project.projectId)}
+                      onClick={() => void initiateDelete(project.projectId)}
                       className="p-2 rounded-lg text-[#AAB9CC] hover:text-rose-300 hover:bg-[#192C42] cursor-pointer"
                       aria-label={`Delete ${project.projectName}`}
                     >
@@ -435,24 +466,88 @@ export function ProjectsView({
                 )}
 
                 {confirmDeleteId === project.projectId && (
-                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-rose-200">
-                      Permanently delete &ldquo;{project.projectName}&rdquo;?
-                    </span>
-                    <div className="flex items-center gap-2">
+                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-4 space-y-3 text-xs">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <span className="text-rose-200 font-semibold">
+                        Permanent Delete Impact for &ldquo;{project.projectName}&rdquo;
+                      </span>
+                      {project.projectStatus !== 'archived' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await handleArchiveToggle(project);
+                            setConfirmDeleteId(null);
+                            setDeleteSummary(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/35 text-amber-200 font-semibold hover:bg-amber-500/30 cursor-pointer self-start"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                          <span>Archive Safely Instead</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {loadingDependencies || !deleteSummary ? (
+                      <div className="flex items-center gap-2 text-[#AAB9CC]">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#42DDF2]" />
+                        <span>Inspecting related records before deletion...</span>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 text-[#AAB9CC]">
+                        <p>
+                          Deleting this project will permanently remove the project and{' '}
+                          <span className="text-white font-semibold">
+                            {deleteSummary.totalRelatedCount} related child{' '}
+                            {deleteSummary.totalRelatedCount === 1 ? 'record' : 'records'}
+                          </span>{' '}
+                          to prevent orphaned data:
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                          <div className="rounded-lg bg-[#071321]/60 px-2.5 py-1.5">
+                            Analyses: <span className="text-white font-semibold">{deleteSummary.analysesCount}</span>
+                          </div>
+                          <div className="rounded-lg bg-[#071321]/60 px-2.5 py-1.5">
+                            Scope Versions: <span className="text-white font-semibold">{deleteSummary.scopeVersionsCount}</span>
+                          </div>
+                          <div className="rounded-lg bg-[#071321]/60 px-2.5 py-1.5">
+                            Change Requests: <span className="text-white font-semibold">{deleteSummary.changeRequestsCount}</span>
+                          </div>
+                          <div className="rounded-lg bg-[#071321]/60 px-2.5 py-1.5">
+                            Proposals: <span className="text-white font-semibold">{deleteSummary.proposalsCount}</span>
+                          </div>
+                          <div className="rounded-lg bg-[#071321]/60 px-2.5 py-1.5">
+                            Intake Links: <span className="text-white font-semibold">{deleteSummary.intakeLinksCount}</span>
+                          </div>
+                          <div className="rounded-lg bg-[#071321]/60 px-2.5 py-1.5">
+                            Shared Briefs: <span className="text-white font-semibold">{deleteSummary.sharedBriefsCount}</span>
+                          </div>
+                          <div className="rounded-lg bg-[#071321]/60 px-2.5 py-1.5">
+                            Mail Dispatches: <span className="text-white font-semibold">{deleteSummary.mailDispatchesCount}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="px-3 py-1 rounded bg-[#192C42] text-white cursor-pointer"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          setDeleteSummary(null);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#192C42] text-white cursor-pointer"
                       >
                         Cancel
                       </button>
                       <button
                         type="button"
+                        disabled={saving || loadingDependencies || !deleteSummary}
                         onClick={() => void handleDelete(project.projectId)}
-                        className="px-3 py-1 rounded bg-rose-500 text-white font-semibold cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-lg bg-rose-500 text-white font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        Delete Project
+                        {saving
+                          ? 'Deleting...'
+                          : `Permanently Delete (${(deleteSummary?.totalRelatedCount ?? 0) + 1} total records)`}
                       </button>
                     </div>
                   </div>

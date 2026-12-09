@@ -15,6 +15,8 @@ export type FreelancerDecision =
 
 export type PlanId = 'starter' | 'professional' | 'agency';
 export type AccountType = 'freelancer' | 'agency' | 'consultant';
+export type PortalRole = 'freelancer' | 'client';
+export type FreelancerAvailability = 'available' | 'limited' | 'booked';
 
 export interface UserProfile {
   uid: string;
@@ -22,6 +24,16 @@ export interface UserProfile {
   email: string;
   profileImage?: string;
   accountType: AccountType;
+  portalRole?: PortalRole;
+  headline?: string;
+  bio?: string;
+  specialty?: string;
+  skills?: string[];
+  location?: string;
+  hourlyRate?: string;
+  portfolioUrl?: string;
+  availability?: FreelancerAvailability;
+  companyName?: string;
   plan: PlanId;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -47,6 +59,8 @@ export interface ProjectRecord {
   clientEmail?: string;
   projectDescription: string;
   projectStatus: ProjectStatus;
+  latestScopeVersionNumber?: number;
+  activeScopeVersionId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -129,9 +143,10 @@ export interface StructuredAnalysis {
   knownConstraints: EvidenceTextItem[];
   unresolvedDecisions: string[];
   clarificationQuestions: ClarificationQuestion[];
-  promptInjectionGuard: {
-    untrustedInputIsolated: boolean;
-    embeddedInstructionsIgnored: boolean;
+  inputBoundary: {
+    serializedAsJson: boolean;
+    systemInstructionsSeparated: boolean;
+    promptInjectionGuaranteedBlocked: false;
   };
   analyzedAt: string;
 }
@@ -247,4 +262,75 @@ export interface DraftProposalOutput {
   exclusions: string[];
   assumptions: string[];
   acceptanceTerms: string;
+}
+
+export type SharedBriefStatus = 'sent' | 'clarified' | 'approved' | 'change_requested';
+
+export interface SharedClarificationQuestion {
+  id: string;
+  questionText: string;
+  priority: QuestionPriority;
+}
+
+export interface SharedProposalSummary {
+  title: string;
+  timeline: string;
+  price: string;
+  paymentTerms: string;
+  revisionPolicy: string;
+  exclusions: string[];
+}
+
+export interface SharedBriefRecord {
+  shareId: string;
+  freelancerUid: string;
+  freelancerName: string;
+  freelancerHeadline?: string;
+  freelancerSpecialty?: string;
+  projectId: string;
+  projectName: string;
+  clientName: string;
+  clientEmail: string;
+  overviewSummary: string;
+  confirmedScope: string[];
+  deliverables: string[];
+  clarificationQuestions: SharedClarificationQuestion[];
+  clientAnswers: Record<string, string>;
+  clientFeedback?: string;
+  proposalSummary?: SharedProposalSummary;
+  status: SharedBriefStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type MailCategory =
+  | 'clarification'
+  | 'proposal'
+  | 'scope_notice'
+  | 'client_reply'
+  | 'general';
+
+export interface MailDispatchRecord {
+  mailId: string;
+  freelancerUid: string;
+  projectId: string;
+  shareId?: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: PortalRole;
+  recipientEmail: string;
+  recipientName: string;
+  clientEmail: string;
+  subject: string;
+  body: string;
+  category: MailCategory;
+  deliveryChannel: 'portal_and_mailto' | 'resend_api';
+  status: 'sent' | 'read';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DraftMailOutput {
+  subject: string;
+  body: string;
 }

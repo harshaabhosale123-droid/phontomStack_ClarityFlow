@@ -5,7 +5,7 @@ import {
   sanitizeAndVerifyScopeGuard,
   verifyExactQuotation,
 } from '../src/shared/analysisEngine';
-import { RawAnalysisSchema, RawScopeGuardSchema } from '../src/shared/schemas';
+import { ScopeGuardRequestSchema, RawAnalysisSchema, RawScopeGuardSchema } from '../src/shared/schemas';
 
 const SAMPLE_CLIENT_REQUEST = [
   'We need a responsive five-page marketing website with a contact form.',
@@ -31,7 +31,7 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
     ).toBe(false);
   });
 
-  it('downgrades CONFIRMED requirements with unverified quotations to UNCLEAR', () => {
+  it('downgrades CONFIRMED requirements with unverified quotations to UNCLEAR and avoids false injection immunity claims', () => {
     const raw = RawAnalysisSchema.parse({
       projectOverview: {
         summary: 'Marketing website with contact form.',
@@ -74,9 +74,13 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
     expect(verified.requirements[0].evidenceVerified).toBe(true);
     expect(verified.requirements[1].classification).toBe('UNCLEAR');
     expect(verified.requirements[1].evidenceVerified).toBe(false);
+    expect(verified.inputBoundary.serializedAsJson).toBe(true);
+    expect(verified.inputBoundary.systemInstructionsSeparated).toBe(true);
+    expect(verified.inputBoundary.promptInjectionGuaranteedBlocked).toBe(false);
+    expect('promptInjectionGuard' in verified).toBe(false);
   });
 
-  it('prevents conditional requirements from ever being marked CONFIRMED', () => {
+  it('prevents conditional or unverified requirements and deliverables from ever being marked CONFIRMED', () => {
     const cond = detectConditionalLanguage('If the budget allows, we may need an online booking calendar.');
     expect(cond.isConditional).toBe(true);
 
@@ -106,6 +110,13 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
           supportingEvidence: 'If the budget allows, we may need an online booking calendar.',
           status: 'CONFIRMED',
         },
+        {
+          id: 'DEL-2',
+          name: 'Unverified Conditional Portal',
+          description: 'Optional portal if budget allows',
+          supportingEvidence: 'Fabricated quote not in request',
+          status: 'CONFIRMED',
+        },
       ],
       knownConstraints: [],
       unresolvedDecisions: [],
@@ -116,6 +127,98 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
     expect(verified.requirements[0].isConditional).toBe(true);
     expect(verified.requirements[0].classification).toBe('UNCLEAR');
     expect(verified.requestedDeliverables[0].status).toBe('CONDITIONAL');
+    expect(verified.requestedDeliverables[1].evidenceVerified).toBe(false);
+    expect(verified.requestedDeliverables[1].status).toBe('UNCLEAR');
+  });
+
+  it('rejects duplicate IDs across schemas and verification functions', () => {
+    const dupAnalysis = RawAnalysisSchema.safeParse({
+      projectOverview: { summary: 'Site', supportingEvidence: 'We need a responsive five-page marketing website with a contact form.' },
+      clientObjectives: [],
+      requirements: [
+        {
+          id: 'REQ-1',
+          description: 'First req',
+          classification: 'UNCLEAR',
+          evidenceQuotation: '',
+          isConditional: false,
+          explanation: 'Test',
+        },
+        {
+          id: 'req-1',
+          description: 'Duplicate req',
+          classification: 'UNCLEAR',
+          evidenceQuotation: '',
+          isConditional: false,
+          explanation: 'Duplicate ID',
+        },
+      ],
+      missingInformation: [],
+      contradictions: [],
+      requestedDeliverables: [],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [],
+    });
+    expect(dupAnalysis.success).toBe(false);
+
+    const dupScopeReq = ScopeGuardRequestSchema.safeParse({
+      approvedScope: [
+        { id: 'S-1', title: 'Item 1', description: 'One' },
+        { id: 'S-1', title: 'Item 2', description: 'Two' },
+      ],
+      newClientRequest: 'Please add a feature.',
+    });
+    expect(dupScopeReq.success).toBe(false);
+
+    const dupScopeGuard = RawScopeGuardSchema.safeParse({
+      detectedChanges: [
+        {
+          id: 'CHG-1',
+          summary: 'Change 1',
+          newRequestQuotation: 'add',
+          relatedApprovedScopeItem: null,
+          reason: 'One',
+          classification: 'UNCLEAR',
+          suggestedClarificationQuestion: 'Q1?',
+        },
+        {
+          id: 'CHG-1',
+          summary: 'Change 2',
+          newRequestQuotation: 'add',
+          relatedApprovedScopeItem: null,
+          reason: 'Two',
+          classification: 'UNCLEAR',
+          suggestedClarificationQuestion: 'Q2?',
+        },
+      ],
+    });
+    expect(dupScopeGuard.success).toBe(false);
+
+    expect(() =>
+      sanitizeAndVerifyScopeGuard('Please add extra pages.', {
+        detectedChanges: [
+          {
+            id: 'CHG-1',
+            summary: 'One',
+            newRequestQuotation: 'extra pages',
+            relatedApprovedScopeItem: null,
+            reason: 'Reason 1',
+            classification: 'NEW_SCOPE',
+            suggestedClarificationQuestion: 'Q1?',
+          },
+          {
+            id: 'CHG-1',
+            summary: 'Two',
+            newRequestQuotation: 'extra pages',
+            relatedApprovedScopeItem: null,
+            reason: 'Reason 2',
+            classification: 'NEW_SCOPE',
+            suggestedClarificationQuestion: 'Q2?',
+          },
+        ],
+      }),
+    ).toThrow(/Duplicate/i);
   });
 
   it('verifies both contradiction quotations separately', () => {
@@ -163,7 +266,7 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
     expect(verified.contradictions[1].sourceQuotesVerified).toBe(false);
   });
 
-  it('enforces Scope Guard non-auto-approval and quote verification', () => {
+  it('downgrades ALL unverified Scope Guard classifications to UNCLEAR and blocks auto-approval', () => {
     const newReq = 'Please add three additional landing pages and an online payment gateway.';
     const raw = RawScopeGuardSchema.parse({
       detectedChanges: [
@@ -185,6 +288,24 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
           classification: 'IN_SCOPE',
           suggestedClarificationQuestion: 'Please confirm.',
         },
+        {
+          id: 'CHG-3',
+          summary: 'Unverified new-scope claim',
+          newRequestQuotation: 'Hallucinated mobile app demand',
+          relatedApprovedScopeItem: null,
+          reason: 'Unverified quote.',
+          classification: 'NEW_SCOPE',
+          suggestedClarificationQuestion: 'Please clarify.',
+        },
+        {
+          id: 'CHG-4',
+          summary: 'Unverified conflict claim',
+          newRequestQuotation: 'Hallucinated conflicting deadline',
+          relatedApprovedScopeItem: 'Timeline',
+          reason: 'Unverified quote.',
+          classification: 'POTENTIAL_CONFLICT',
+          suggestedClarificationQuestion: 'Please clarify.',
+        },
       ],
     });
 
@@ -196,5 +317,9 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
     expect(evaluated.detectedChanges[0].classification).toBe('NEW_SCOPE');
     expect(evaluated.detectedChanges[1].quoteVerified).toBe(false);
     expect(evaluated.detectedChanges[1].classification).toBe('UNCLEAR');
+    expect(evaluated.detectedChanges[2].quoteVerified).toBe(false);
+    expect(evaluated.detectedChanges[2].classification).toBe('UNCLEAR');
+    expect(evaluated.detectedChanges[3].quoteVerified).toBe(false);
+    expect(evaluated.detectedChanges[3].classification).toBe('UNCLEAR');
   });
 });

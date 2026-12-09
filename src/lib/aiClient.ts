@@ -76,3 +76,68 @@ export async function requestProposalDraft(payload: {
   }
   return data.draft;
 }
+
+export async function requestMailDraft(payload: {
+  projectName: string;
+  clientName: string;
+  freelancerName?: string;
+  category: 'clarification' | 'proposal' | 'scope_notice' | 'client_reply' | 'general';
+  overviewSummary?: string;
+  openQuestions?: string[];
+  confirmedScope?: string[];
+  customContext?: string;
+}): Promise<{ subject: string; body: string }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/ai/draft-mail', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json()) as {
+    draft?: { subject: string; body: string };
+    error?: string;
+  };
+  if (!res.ok || !data.draft) {
+    throw new Error(data.error || 'Unable to draft coordination email.');
+  }
+  return data.draft;
+}
+
+export async function sendServerMailDispatch(payload: {
+  recipientEmail: string;
+  recipientName: string;
+  subject: string;
+  body: string;
+}): Promise<{
+  ok: boolean;
+  deliveredExternally: boolean;
+  provider: 'portal_and_mailto' | 'resend_api';
+  message: string;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/mail/send', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json()) as {
+    ok?: boolean;
+    deliveredExternally?: boolean;
+    provider?: 'portal_and_mailto' | 'resend_api';
+    message?: string;
+    error?: string;
+  };
+
+  if (!res.ok) {
+    throw new Error(data.error || 'Unable to dispatch email notification.');
+  }
+
+  return {
+    ok: Boolean(data.ok),
+    deliveredExternally: Boolean(data.deliveredExternally),
+    provider: data.provider || 'portal_and_mailto',
+    message: data.message || 'Dispatched to ClarityFlow Portal Mail.',
+  };
+}

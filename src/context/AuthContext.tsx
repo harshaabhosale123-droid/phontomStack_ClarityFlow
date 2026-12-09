@@ -12,8 +12,36 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider } from '../lib/firebase';
 import { formatFriendlyFirestoreError } from '../lib/firestoreError';
-import { getOrCreateUserProfile, updateUserProfile } from '../lib/firestoreService';
-import type { AccountType, UserProfile } from '../shared/types';
+import {
+  getOrCreateUserProfile,
+  updateUserProfile,
+  type UserProfileUpdateInput,
+} from '../lib/firestoreService';
+import type { PortalRole, UserProfile } from '../shared/types';
+
+const PREFERRED_ROLE_KEY = 'cf_preferred_portal_role';
+
+function readStoredPreferredRole(): PortalRole | undefined {
+  try {
+    const val = sessionStorage.getItem(PREFERRED_ROLE_KEY);
+    if (val === 'freelancer' || val === 'client') return val;
+  } catch {
+    // Ignore storage access errors
+  }
+  return undefined;
+}
+
+function writeStoredPreferredRole(role?: PortalRole) {
+  try {
+    if (role) {
+      sessionStorage.setItem(PREFERRED_ROLE_KEY, role);
+    } else {
+      sessionStorage.removeItem(PREFERRED_ROLE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 interface AuthContextValue {
   firebaseUser: User | null;
@@ -22,17 +50,19 @@ interface AuthContextValue {
   emailVerified: boolean;
   authError: string | null;
   clearAuthError: () => void;
-  loginWithGoogle: () => Promise<void>;
-  loginWithEmail: (email: string, password: string) => Promise<void>;
-  registerWithEmail: (fullName: string, email: string, password: string) => Promise<void>;
+  loginWithGoogle: (preferredRole?: PortalRole) => Promise<void>;
+  loginWithEmail: (email: string, password: string, preferredRole?: PortalRole) => Promise<void>;
+  registerWithEmail: (
+    fullName: string,
+    email: string,
+    password: string,
+    preferredRole?: PortalRole,
+  ) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshVerificationStatus: () => Promise<boolean>;
-  saveProfileSettings: (updates: {
-    fullName: string;
-    accountType: AccountType;
-    profileImage?: string;
-  }) => Promise<void>;
+  saveProfileSettings: (updates: UserProfileUpdateInput) => Promise<void>;
+  switchPortalRole: (nextRole: PortalRole) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -51,8 +81,14 @@ function mapFirebaseAuthError(err: unknown): string {
       return 'Password must be at least 6 characters long.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
+    case 'auth/cancelled-popup-request':
+      return 'Another sign-in popup request interrupted Google Sign-In. Please close any open sign-in windows and click once to try again.';
+    case 'auth/popup-blocked':
+      return 'Google Sign-In popup was blocked by your browser. Please allow popups for this site and try again.';
     case 'auth/popup-closed-by-user':
       return 'Google sign-in popup was closed before completion.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized in Firebase Authentication settings.';
     case 'auth/operation-not-allowed':
       return 'Email/Password sign-in is not enabled in Firebase Console yet. Enable it under Authentication > Sign-in method, or sign in with Google.';
     case 'auth/too-many-requests':
@@ -69,8 +105,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const inFlightSyncRef = React.useRef<Map<string, Promise<void>>>(new Map());
+  const googlePopupInFlightRef = React.useRef<Promise<void> | null>(null);
 
-  const syncUserProfile = useCallback(async (user: User | null) => {
+  const syncUserProfile = useCallback(async (user: User | null, preferredRole?: PortalRole) => {
     if (!user) {
       setProfile(null);
       return;
@@ -80,7 +117,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const existingPromise = inFlightSyncRef.current.get(user.uid);
+    const effectivePreferredRole = preferredRole ?? readStoredPreferredRole();
+    const syncKey = `${user.uid}:${effectivePreferredRole || 'default'}`;
+
+    const existingPromise = inFlightSyncRef.current.get(syncKey);
     if (existingPromise) {
       await existingPromise;
       return;
@@ -88,21 +128,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const syncTask = (async () => {
       try {
+        const fallbackName =
+          user.displayName ||
+          user.email?.split('@')[0] ||
+          (effectivePreferredRole === 'client' ? 'Client' : 'Freelancer');
         const p = await getOrCreateUserProfile({
           uid: user.uid,
-          fullName: user.displayName || user.email?.split('@')[0] || 'Freelancer',
+          fullName: fallbackName,
           email: user.email || '',
           profileImage: user.photoURL || '',
+          preferredRole: effectivePreferredRole,
         });
+        writeStoredPreferredRole(undefined);
         setProfile(p);
       } catch (err) {
         setAuthError(formatFriendlyFirestoreError(err));
       } finally {
-        inFlightSyncRef.current.delete(user.uid);
+        inFlightSyncRef.current.delete(syncKey);
       }
     })();
 
-    inFlightSyncRef.current.set(user.uid, syncTask);
+    inFlightSyncRef.current.set(syncKey, syncTask);
     await syncTask;
   }, []);
 
@@ -117,25 +163,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
-  const loginWithGoogle = useCallback(async () => {
-    setAuthError(null);
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      await syncUserProfile(cred.user);
-    } catch (err) {
-      const msg = mapFirebaseAuthError(err);
-      setAuthError(msg);
-      throw new Error(msg);
-    }
-  }, [syncUserProfile]);
+  const loginWithGoogle = useCallback(
+    async (preferredRole?: PortalRole) => {
+      if (googlePopupInFlightRef.current) {
+        await googlePopupInFlightRef.current;
+        return;
+      }
+
+      setAuthError(null);
+      if (preferredRole) writeStoredPreferredRole(preferredRole);
+
+      const signInTask = (async () => {
+        try {
+          const cred = await signInWithPopup(auth, googleProvider);
+          await syncUserProfile(cred.user, preferredRole);
+        } catch (err) {
+          writeStoredPreferredRole(undefined);
+          const msg = mapFirebaseAuthError(err);
+          setAuthError(msg);
+          throw new Error(msg);
+        } finally {
+          googlePopupInFlightRef.current = null;
+        }
+      })();
+
+      googlePopupInFlightRef.current = signInTask;
+      await signInTask;
+    },
+    [syncUserProfile],
+  );
 
   const loginWithEmail = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, preferredRole?: PortalRole) => {
       setAuthError(null);
+      if (preferredRole) writeStoredPreferredRole(preferredRole);
       try {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-        await syncUserProfile(cred.user);
+        await syncUserProfile(cred.user, preferredRole);
       } catch (err) {
+        writeStoredPreferredRole(undefined);
         const msg = mapFirebaseAuthError(err);
         setAuthError(msg);
         throw new Error(msg);
@@ -145,8 +211,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const registerWithEmail = useCallback(
-    async (fullName: string, email: string, password: string) => {
+    async (
+      fullName: string,
+      email: string,
+      password: string,
+      preferredRole: PortalRole = 'freelancer',
+    ) => {
       setAuthError(null);
+      writeStoredPreferredRole(preferredRole);
       try {
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         if (fullName.trim()) {
@@ -155,6 +227,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await sendEmailVerification(cred.user);
         setFirebaseUser(cred.user);
       } catch (err) {
+        writeStoredPreferredRole(undefined);
         const msg = mapFirebaseAuthError(err);
         setAuthError(msg);
         throw new Error(msg);
@@ -192,23 +265,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const refreshed = auth.currentUser;
     setFirebaseUser(refreshed);
     if (refreshed.emailVerified) {
-      await syncUserProfile(refreshed);
+      await syncUserProfile(refreshed, readStoredPreferredRole());
       return true;
     }
     return false;
   }, [syncUserProfile]);
 
   const saveProfileSettings = useCallback(
-    async (updates: { fullName: string; accountType: AccountType; profileImage?: string }) => {
+    async (updates: UserProfileUpdateInput) => {
       if (!firebaseUser) return;
       await updateUserProfile(firebaseUser.uid, updates);
       setProfile((prev) =>
         prev
           ? {
               ...prev,
-              fullName: updates.fullName,
-              accountType: updates.accountType,
-              profileImage: updates.profileImage ?? prev.profileImage,
+              ...updates,
+              skills:
+                updates.skills !== undefined
+                  ? updates.skills.map((s) => s.trim()).filter(Boolean).slice(0, 20)
+                  : prev.skills,
             }
           : prev,
       );
@@ -216,8 +291,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser],
   );
 
+  const switchPortalRole = useCallback(
+    async (nextRole: PortalRole) => {
+      if (!firebaseUser) return;
+      await updateUserProfile(firebaseUser.uid, { portalRole: nextRole });
+      setProfile((prev) => (prev ? { ...prev, portalRole: nextRole } : prev));
+    },
+    [firebaseUser],
+  );
+
   const logout = useCallback(async () => {
     setAuthError(null);
+    writeStoredPreferredRole(undefined);
     await signOut(auth);
     setProfile(null);
   }, []);
@@ -238,6 +323,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         resendVerificationEmail,
         refreshVerificationStatus,
         saveProfileSettings,
+        switchPortalRole,
         logout,
       }}
     >

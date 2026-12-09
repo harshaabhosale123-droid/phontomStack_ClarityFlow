@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Building2, Edit3, FolderKanban, Loader2, Mail, Plus, Trash2, Users } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
 import { createClient, deleteClient, updateClient } from '../../lib/firestoreService';
 import type { ClientRecord, ProjectRecord } from '../../shared/types';
@@ -108,12 +109,20 @@ export function ClientsView({
         </div>
       )}
 
-      {showForm && (
-        <form onSubmit={handleSave} className="cf-card rounded-2xl p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">
-              {editingClient ? 'Edit Client' : 'Add New Client'}
-            </h3>
+      <AnimatePresence>
+        {showForm && (
+          <motion.form
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            onSubmit={handleSave}
+            className="cf-card cf-gloss-sheen rounded-2xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">
+                {editingClient ? 'Edit Client' : 'Add New Client'}
+              </h3>
             <button
               type="button"
               onClick={() => setShowForm(false)}
@@ -133,7 +142,7 @@ export function ClientsView({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Jordan Blake"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -144,7 +153,7 @@ export function ClientsView({
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="Northstar Studio"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -155,7 +164,7 @@ export function ClientsView({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="jordan@northstar.co"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3 py-2 text-sm text-white"
               />
             </div>
           </div>
@@ -168,7 +177,7 @@ export function ClientsView({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Communication preferences, timezone, or billing notes..."
-              className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+              className="cf-glass-input w-full rounded-xl px-3 py-2 text-sm text-white"
             />
           </div>
 
@@ -182,8 +191,9 @@ export function ClientsView({
               <span>{editingClient ? 'Save Changes' : 'Save Client'}</span>
             </button>
           </div>
-        </form>
-      )}
+          </motion.form>
+        )}
+      </AnimatePresence>
 
       {clients.length === 0 ? (
         <div className="cf-card rounded-2xl p-10 text-center space-y-3">
@@ -203,7 +213,7 @@ export function ClientsView({
                 p.clientName.toLowerCase() === client.name.toLowerCase(),
             );
             return (
-              <div key={client.clientId} className="cf-card rounded-2xl p-5 space-y-4">
+              <div key={client.clientId} className="cf-card cf-glass-interactive rounded-2xl p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="text-base font-semibold text-white truncate">{client.name}</h3>

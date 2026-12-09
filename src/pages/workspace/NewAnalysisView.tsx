@@ -9,6 +9,7 @@ import {
   SearchCheck,
   ShieldCheck,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { requestBriefAnalysis } from '../../lib/aiClient';
 import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
 import { createAnalysis, createProject, updateProject } from '../../lib/firestoreService';
@@ -40,6 +41,7 @@ export function NewAnalysisView({
   const [selectedProjectId, setSelectedProjectId] = useState(
     initialProjectId || projects[0]?.projectId || '__new__',
   );
+  const hasUserChangedProjectRef = React.useRef(Boolean(initialProjectId));
   const [newProjectName, setNewProjectName] = useState('');
   const [newClientName, setNewClientName] = useState('');
   const [inputMode, setInputMode] = useState<InputMode>('raw');
@@ -63,9 +65,12 @@ export function NewAnalysisView({
 
   React.useEffect(() => {
     if (initialProjectId) {
+      hasUserChangedProjectRef.current = true;
       setSelectedProjectId(initialProjectId);
+    } else if (!hasUserChangedProjectRef.current && selectedProjectId === '__new__' && projects.length > 0) {
+      setSelectedProjectId(projects[0].projectId);
     }
-  }, [initialProjectId]);
+  }, [initialProjectId, projects, selectedProjectId]);
 
   const assembleRequestText = (): string => {
     if (inputMode === 'raw') {
@@ -151,7 +156,7 @@ export function NewAnalysisView({
           </p>
         </div>
 
-        <div className="inline-flex items-center p-1 rounded-xl bg-[#15263B] border border-slate-400/20 self-start">
+        <div className="inline-flex items-center p-1 rounded-xl cf-card-secondary self-start">
           <button
             type="button"
             onClick={() => setInputMode('raw')}
@@ -173,14 +178,17 @@ export function NewAnalysisView({
         </div>
       </div>
 
-      <form onSubmit={handleAnalyze} className="cf-card rounded-2xl p-6 space-y-5">
+      <form onSubmit={handleAnalyze} className="cf-card cf-gloss-sheen rounded-2xl p-6 space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-[#AAB9CC] mb-1.5">Target Project</label>
             <select
               value={selectedProjectId}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+              onChange={(e) => {
+                hasUserChangedProjectRef.current = true;
+                setSelectedProjectId(e.target.value);
+              }}
+              className="cf-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-white"
             >
               <option value="__new__">+ Create New Project</option>
               {projects.map((p) => (
@@ -204,7 +212,7 @@ export function NewAnalysisView({
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
                   placeholder="E-Commerce Redesign"
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-white"
                 />
               </div>
               <div>
@@ -218,7 +226,7 @@ export function NewAnalysisView({
                   value={newClientName}
                   onChange={(e) => setNewClientName(e.target.value)}
                   placeholder="Maya Lin"
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-white"
                 />
               </div>
             </>
@@ -236,7 +244,7 @@ export function NewAnalysisView({
               onChange={(e) => setRawText(e.target.value)}
               maxLength={35000}
               placeholder="Paste the client's email, Slack thread, RFP notes, or discovery transcript..."
-              className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-4 py-3 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#42DDF2]"
+              className="cf-glass-input w-full rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-400"
             />
           </div>
         ) : (
@@ -248,7 +256,7 @@ export function NewAnalysisView({
                 value={intakeTitle}
                 onChange={(e) => setIntakeTitle(e.target.value)}
                 placeholder="Customer Portal MVP"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
             <div className="md:col-span-2">
@@ -258,7 +266,7 @@ export function NewAnalysisView({
                 value={intakeDescription}
                 onChange={(e) => setIntakeDescription(e.target.value)}
                 placeholder="Describe what the client asked for in their own words..."
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -268,7 +276,7 @@ export function NewAnalysisView({
                 value={intakeObjectives}
                 onChange={(e) => setIntakeObjectives(e.target.value)}
                 placeholder="Business outcomes the client mentioned..."
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -278,7 +286,7 @@ export function NewAnalysisView({
                 value={intakeFeatures}
                 onChange={(e) => setIntakeFeatures(e.target.value)}
                 placeholder="Requested modules, pages, or integrations..."
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -288,7 +296,7 @@ export function NewAnalysisView({
                 value={intakeAudience}
                 onChange={(e) => setIntakeAudience(e.target.value)}
                 placeholder="e.g. Returning B2B buyers"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -298,7 +306,7 @@ export function NewAnalysisView({
                 value={intakePlatform}
                 onChange={(e) => setIntakePlatform(e.target.value)}
                 placeholder="Web, iOS, Android, Shopify..."
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -308,7 +316,7 @@ export function NewAnalysisView({
                 value={intakeBudget}
                 onChange={(e) => setIntakeBudget(e.target.value)}
                 placeholder="Leave blank if client has not shared"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -318,7 +326,7 @@ export function NewAnalysisView({
                 value={intakeTimeline}
                 onChange={(e) => setIntakeTimeline(e.target.value)}
                 placeholder="Leave blank if not supplied"
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
           </div>
@@ -359,23 +367,35 @@ export function NewAnalysisView({
         </div>
       </form>
 
-      {analyzing && (
-        <div className="cf-card rounded-2xl p-6 flex items-center gap-4">
-          <Loader2 className="w-6 h-6 text-[#42DDF2] animate-spin shrink-0" />
-          <div>
-            <div className="text-sm font-semibold text-white">
-              Running Gemini structured extraction &amp; TypeScript evidence verification
+      <AnimatePresence>
+        {analyzing && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="cf-card rounded-2xl p-6 flex items-center gap-4"
+          >
+            <Loader2 className="w-6 h-6 text-[#42DDF2] animate-spin shrink-0" />
+            <div>
+              <div className="text-sm font-semibold text-white">
+                Running Gemini structured extraction &amp; TypeScript evidence verification
+              </div>
+              <div className="text-xs text-[#AAB9CC] mt-0.5">
+                Checking exact quotations, conditional phrases, contradictions, and missing details...
+              </div>
             </div>
-            <div className="text-xs text-[#AAB9CC] mt-0.5">
-              Checking exact quotations, conditional phrases, contradictions, and missing details...
-            </div>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {sa && latestSaved && (
-        <div className="space-y-6">
-          <div className="cf-card rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[#42DDF2]/40">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-6"
+        >
+          <div className="cf-card cf-glass-interactive rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[#42DDF2]/40">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-[#42DDF2] text-xs font-semibold">
                 <CheckCircle2 className="w-4 h-4" />
@@ -563,7 +583,7 @@ export function NewAnalysisView({
               </div>
             </div>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   );

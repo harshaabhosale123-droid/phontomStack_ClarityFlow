@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Download, FileText, Loader2, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
+import { Download, FileText, Loader2, Mail, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { requestProposalDraft } from '../../lib/aiClient';
 import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
 import {
@@ -23,7 +24,9 @@ interface ProposalsViewProps {
   analyses: AnalysisRecord[];
   scopeVersions: ScopeVersionRecord[];
   proposals: ProposalRecord[];
+  initialProjectId?: string | null;
   onRefresh: () => Promise<void>;
+  onOpenMail?: (projectId: string) => void;
 }
 
 export function ProposalsView({
@@ -32,9 +35,13 @@ export function ProposalsView({
   analyses,
   scopeVersions,
   proposals,
+  initialProjectId,
   onRefresh,
+  onOpenMail,
 }: ProposalsViewProps) {
-  const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.projectId || '');
+  const [selectedProjectId, setSelectedProjectId] = useState(
+    initialProjectId || projects[0]?.projectId || '',
+  );
   const [editingProposalId, setEditingProposalId] = useState<string | undefined>(undefined);
 
   const [title, setTitle] = useState('');
@@ -96,10 +103,18 @@ export function ProposalsView({
   };
 
   React.useEffect(() => {
-    if (selectedProjectId && !editingProposalId && !title) {
+    if (initialProjectId) {
+      setSelectedProjectId(initialProjectId);
+    } else if (!selectedProjectId && projects.length > 0) {
+      setSelectedProjectId(projects[0].projectId);
+    }
+  }, [initialProjectId, projects, selectedProjectId]);
+
+  React.useEffect(() => {
+    if (selectedProjectId && !editingProposalId && !title && activeProject) {
       loadNewFromProject();
     }
-  }, [selectedProjectId]);
+  }, [selectedProjectId, activeProject?.projectId]);
 
   const loadExistingProposal = (p: ProposalRecord) => {
     setEditingProposalId(p.proposalId);
@@ -231,7 +246,7 @@ export function ProposalsView({
               setEditingProposalId(undefined);
               setTitle('');
             }}
-            className="rounded-xl bg-[#15263B] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+            className="cf-glass-input rounded-xl px-3.5 py-2 text-sm text-white"
           >
             {projects.length === 0 && <option value="">No projects yet</option>}
             {projects.map((p) => (
@@ -244,7 +259,7 @@ export function ProposalsView({
           <button
             type="button"
             onClick={loadNewFromProject}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#192C42] border border-slate-400/20 text-white hover:border-[#42DDF2]/40 cursor-pointer whitespace-nowrap"
+            className="cf-glass-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
           >
             New Proposal
           </button>
@@ -325,15 +340,31 @@ export function ProposalsView({
           </div>
 
           {/* Proposal Editor */}
-          <form onSubmit={handleSave} className="lg:col-span-8 cf-card rounded-2xl p-6 space-y-5">
+          <motion.form
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            onSubmit={handleSave}
+            className="lg:col-span-8 cf-card cf-gloss-sheen rounded-2xl p-6 space-y-5"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-base font-semibold text-white">Proposal Editor</h3>
               <div className="flex flex-wrap items-center gap-2">
+                {onOpenMail && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMail(activeProject.projectId)}
+                    className="cf-glass-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[#42DDF2]" />
+                    <span>Mail Client</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleAiStructureDraft()}
                   disabled={draftingAi}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#192C42] border border-[#A18BFF]/40 text-[#A18BFF] hover:border-[#A18BFF] cursor-pointer"
+                  className="cf-glass-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border-[#A18BFF]/40 text-[#A18BFF] hover:border-[#A18BFF] cursor-pointer"
                 >
                   {draftingAi ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -345,7 +376,7 @@ export function ProposalsView({
                 <button
                   type="button"
                   onClick={handleExportPdf}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#192C42] border border-slate-400/20 text-white hover:border-[#42DDF2]/40 cursor-pointer"
+                  className="cf-glass-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-[#42DDF2]" />
                   <span>Export PDF</span>
@@ -362,7 +393,7 @@ export function ProposalsView({
                   maxLength={200}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
                 />
               </div>
               <div>
@@ -370,7 +401,7 @@ export function ProposalsView({
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as 'draft' | 'ready')}
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
                 >
                   <option value="draft">Draft</option>
                   <option value="ready">Ready for Client</option>
@@ -384,7 +415,7 @@ export function ProposalsView({
                 rows={3}
                 value={overview}
                 onChange={(e) => setOverview(e.target.value)}
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
 
@@ -397,7 +428,7 @@ export function ProposalsView({
                   rows={4}
                   value={confirmedScopeText}
                   onChange={(e) => setConfirmedScopeText(e.target.value)}
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-xs text-white"
                 />
               </div>
               <div>
@@ -408,7 +439,7 @@ export function ProposalsView({
                   rows={4}
                   value={deliverablesText}
                   onChange={(e) => setDeliverablesText(e.target.value)}
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-xs text-white"
                 />
               </div>
               <div>
@@ -419,7 +450,7 @@ export function ProposalsView({
                   rows={3}
                   value={exclusionsText}
                   onChange={(e) => setExclusionsText(e.target.value)}
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-xs text-white"
                 />
               </div>
               <div>
@@ -430,7 +461,7 @@ export function ProposalsView({
                   rows={3}
                   value={assumptionsText}
                   onChange={(e) => setAssumptionsText(e.target.value)}
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-xs text-white"
                 />
               </div>
             </div>
@@ -449,7 +480,7 @@ export function ProposalsView({
                     value={price}
                     onChange={(e) => setPrice(e.target.value)}
                     placeholder="e.g. $4,500 fixed"
-                    className="w-full rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                    className="cf-glass-input w-full rounded-lg px-3 py-2 text-xs text-white"
                   />
                 </div>
                 <div>
@@ -460,7 +491,7 @@ export function ProposalsView({
                     value={paymentTerms}
                     onChange={(e) => setPaymentTerms(e.target.value)}
                     placeholder="e.g. 50% deposit, 50% on launch"
-                    className="w-full rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                    className="cf-glass-input w-full rounded-lg px-3 py-2 text-xs text-white"
                   />
                 </div>
                 <div>
@@ -471,7 +502,7 @@ export function ProposalsView({
                     value={timeline}
                     onChange={(e) => setTimeline(e.target.value)}
                     placeholder="e.g. 4 weeks from kickoff"
-                    className="w-full rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                    className="cf-glass-input w-full rounded-lg px-3 py-2 text-xs text-white"
                   />
                 </div>
               </div>
@@ -482,7 +513,7 @@ export function ProposalsView({
                   maxLength={2000}
                   value={revisionPolicy}
                   onChange={(e) => setRevisionPolicy(e.target.value)}
-                  className="w-full rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                  className="cf-glass-input w-full rounded-lg px-3 py-2 text-xs text-white"
                 />
               </div>
             </div>
@@ -521,7 +552,7 @@ export function ProposalsView({
                       setMilestones(next);
                     }}
                     placeholder="Milestone title"
-                    className="md:col-span-4 rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-1.5 text-xs text-white"
+                    className="cf-glass-input md:col-span-4 rounded-lg px-3 py-1.5 text-xs text-white"
                   />
                   <input
                     type="text"
@@ -532,7 +563,7 @@ export function ProposalsView({
                       setMilestones(next);
                     }}
                     placeholder="Deliverables included"
-                    className="md:col-span-5 rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-1.5 text-xs text-white"
+                    className="cf-glass-input md:col-span-5 rounded-lg px-3 py-1.5 text-xs text-white"
                   />
                   <input
                     type="text"
@@ -543,7 +574,7 @@ export function ProposalsView({
                       setMilestones(next);
                     }}
                     placeholder="Target date"
-                    className="md:col-span-2 rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-1.5 text-xs text-white"
+                    className="cf-glass-input md:col-span-2 rounded-lg px-3 py-1.5 text-xs text-white"
                   />
                   <button
                     type="button"
@@ -565,7 +596,7 @@ export function ProposalsView({
                 value={acceptanceTerms}
                 onChange={(e) => setAcceptanceTerms(e.target.value)}
                 placeholder="Client sign-off terms and change request acknowledgment..."
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-xs text-white"
               />
             </div>
 
@@ -579,7 +610,7 @@ export function ProposalsView({
                 <span>Save Proposal</span>
               </button>
             </div>
-          </form>
+          </motion.form>
         </div>
       )}
     </div>

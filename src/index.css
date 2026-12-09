@@ -11,6 +11,7 @@
     --cf-text-main: #FFFFFF;
     --cf-text-secondary: #AAB9CC;
     --cf-border: rgba(148, 163, 184, 0.16);
+    --cf-glass-highlight: rgba(255, 255, 255, 0.15);
   }
 
   html {
@@ -30,16 +31,47 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Glossy primary cyan CTA with top specular rim and hover light sweep */
 .cf-cyan-btn {
-  background: linear-gradient(135deg, #42DDF2 0%, #23B5D3 100%);
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #5CE7FA 0%, #42DDF2 45%, #1FB2D1 100%);
   color: #071321;
-  box-shadow: 0 0 28px rgba(66, 221, 242, 0.28);
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(7, 19, 33, 0.25),
+    0 8px 26px -6px rgba(66, 221, 242, 0.42);
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 160ms ease;
+}
+
+.cf-cyan-btn::after {
+  content: '';
+  position: absolute;
+  inset: -40% auto -40% -70%;
+  width: 55%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.5) 50%,
+    transparent 100%
+  );
+  transform: translateX(-120%) skewX(-18deg);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.cf-cyan-btn:hover:not(:disabled)::after {
+  transform: translateX(360%) skewX(-18deg);
 }
 
 .cf-cyan-btn:hover:not(:disabled) {
   filter: brightness(1.06);
-  box-shadow: 0 0 36px rgba(66, 221, 242, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 12px 34px -6px rgba(66, 221, 242, 0.52);
   transform: translateY(-1px);
 }
 
@@ -47,23 +79,164 @@
   transform: translateY(0);
 }
 
+/* Frosted glass secondary button */
+.cf-glass-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.09) 0%, rgba(25, 44, 66, 0.62) 100%);
+  backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 10px 24px -12px rgba(0, 0, 0, 0.55);
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.cf-glass-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(66, 221, 242, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 12px 28px -10px rgba(66, 221, 242, 0.24);
+}
+
+/* Frosted glass header & sticky surfaces */
+.cf-glass-header {
+  background: linear-gradient(180deg, rgba(16, 30, 48, 0.84) 0%, rgba(16, 30, 48, 0.72) 100%);
+  backdrop-filter: blur(20px) saturate(145%);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Primary frosted glass card with specular upper edge */
 .cf-card {
-  background-color: #15263B;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.55);
+  position: relative;
+  background: linear-gradient(155deg, rgba(26, 47, 72, 0.76) 0%, rgba(17, 32, 50, 0.88) 100%);
+  backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 20px 44px -22px rgba(0, 0, 0, 0.7);
 }
 
+/* Secondary nested glass surface */
 .cf-card-secondary {
-  background-color: #192C42;
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: linear-gradient(160deg, rgba(31, 54, 82, 0.62) 0%, rgba(20, 37, 57, 0.78) 100%);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
+/* Interactive glossy card hover lift + specular sweep */
+.cf-glass-interactive {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 190ms ease,
+    box-shadow 190ms ease;
+}
+
+.cf-glass-interactive::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(66, 221, 242, 0.06) 28%,
+    transparent 55%
+  );
+  opacity: 0.45;
+  transition: opacity 190ms ease;
+  pointer-events: none;
+}
+
+.cf-glass-interactive:hover {
+  transform: translateY(-2px);
+  border-color: rgba(66, 221, 242, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 24px 48px -20px rgba(66, 221, 242, 0.18);
+}
+
+.cf-glass-interactive:hover::before {
+  opacity: 0.95;
+}
+
+/* Glossy chart bar with top highlight */
+.cf-glass-bar {
+  position: relative;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 0 14px rgba(66, 221, 242, 0.22);
+}
+
+/* Frosted glass input focus styling */
+.cf-glass-input {
+  background: rgba(16, 30, 48, 0.72);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.cf-glass-input:focus {
+  outline: none;
+  border-color: #42DDF2;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.25),
+    0 0 0 3px rgba(66, 221, 242, 0.16);
+}
+
+/* Compositor-only glass animations */
 @keyframes cf-float-slow {
   0%, 100% {
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-6px);
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes cf-float-delayed {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes cf-gloss-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.75;
+  }
+  55% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes cf-ambient-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(14px, -10px, 0) scale(1.06);
+    opacity: 0.62;
   }
 }
 
@@ -71,9 +244,184 @@
   animation: cf-float-slow 6s ease-in-out infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .cf-float-slow {
-    animation: none;
+.cf-float-delayed {
+  animation: cf-float-delayed 5.4s ease-in-out 0.9s infinite;
+}
+
+.cf-gloss-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.cf-gloss-sheen::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  left: -30%;
+  width: 48%;
+  height: 140%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.16) 50%,
+    transparent 100%
+  );
+  animation: cf-gloss-sweep 7.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.cf-ambient-drift {
+  animation: cf-ambient-drift 11s ease-in-out infinite;
+}
+
+.cf-3d-stage {
+  perspective: 1200px;
+}
+
+.cf-3d-preserve {
+  transform-style: preserve-3d;
+}
+
+@keyframes cf-dash-flow {
+  0% {
+    stroke-dashoffset: 48;
+  }
+  100% {
+    stroke-dashoffset: 0;
   }
 }
+
+.cf-flow-line {
+  stroke-dasharray: 8 8;
+  animation: cf-dash-flow 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-float-slow,
+  .cf-float-delayed,
+  .cf-gloss-sheen::after,
+  .cf-ambient-drift,
+  .cf-flow-line,
+  .cf-hero-orbit-cw,
+  .cf-hero-orbit-ccw,
+  .cf-hero-pulse-wave,
+  .cf-hero-sheen-layer::after {
+    animation: none;
+  }
+
+  .cf-cyan-btn::after {
+    transition: none;
+  }
+}
+
+.cf-hero-backdrop-glow {
+  background: radial-gradient(
+    circle at 52% 48%,
+    rgba(66, 221, 242, 0.28),
+    rgba(161, 139, 255, 0.24) 52%,
+    transparent 76%
+  );
+}
+
+.cf-hero-image-mask {
+  -webkit-mask-image: radial-gradient(
+    ellipse 88% 86% at 50% 50%,
+    #000 66%,
+    transparent 99%
+  );
+  mask-image: radial-gradient(
+    ellipse 88% 86% at 50% 50%,
+    #000 66%,
+    transparent 99%
+  );
+}
+
+@keyframes cf-hero-rotate-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cf-hero-rotate-ccw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes cf-hero-pulse-ring {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.24;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.52;
+  }
+}
+
+@keyframes cf-hero-sheen-sweep {
+  0% {
+    transform: translate3d(-150%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.65;
+  }
+  52% {
+    transform: translate3d(260%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+.cf-hero-orbit-cw {
+  animation: cf-hero-rotate-cw 22s linear infinite;
+}
+
+.cf-hero-orbit-ccw {
+  animation: cf-hero-rotate-ccw 28s linear infinite;
+}
+
+.cf-hero-pulse-wave {
+  animation: cf-hero-pulse-ring 4.6s ease-in-out infinite;
+  background: radial-gradient(
+    circle,
+    rgba(66, 221, 242, 0.16) 0%,
+    rgba(161, 139, 255, 0.08) 55%,
+    transparent 75%
+  );
+}
+
+.cf-hero-sheen-layer {
+  position: relative;
+  overflow: hidden;
+}
+
+.cf-hero-sheen-layer::after {
+  content: '';
+  position: absolute;
+  top: -15%;
+  left: -35%;
+  width: 44%;
+  height: 130%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 45%,
+    rgba(66, 221, 242, 0.18) 55%,
+    transparent 100%
+  );
+  animation: cf-hero-sheen-sweep 5.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
 

@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { requestScopeGuardEvaluation } from '../../lib/aiClient';
 import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
 import {
@@ -57,8 +58,12 @@ export function ScopeGuardView({
   const [processingDecision, setProcessingDecision] = useState(false);
 
   React.useEffect(() => {
-    if (initialProjectId) setSelectedProjectId(initialProjectId);
-  }, [initialProjectId]);
+    if (initialProjectId) {
+      setSelectedProjectId(initialProjectId);
+    } else if (!selectedProjectId && projects.length > 0) {
+      setSelectedProjectId(projects[0].projectId);
+    }
+  }, [initialProjectId, projects, selectedProjectId]);
 
   const activeProject = projects.find((p) => p.projectId === selectedProjectId) || null;
   const projectVersions = useMemo(
@@ -151,6 +156,12 @@ export function ScopeGuardView({
         .map((l) => l.trim())
         .filter(Boolean);
 
+      if (addedLines.length === 0) {
+        setError('Add at least one approved scope line item before locking a new version.');
+        setProcessingDecision(false);
+        return;
+      }
+
       const newItems: ScopeItem[] = addedLines.map((line, idx) => ({
         id: `CHG-${Date.now().toString(36).slice(-4)}-${idx + 1}`,
         title: line.slice(0, 80),
@@ -163,20 +174,18 @@ export function ScopeGuardView({
         approvedScope: nextScope,
         notes: decisionNotes || `Updated from Change Request ${chg.changeRequestId}`,
         existingApprovedVersions: projectVersions,
-      });
-
-      await updateChangeRequestDecision(chg.changeRequestId, {
-        status: 'resolved',
-        freelancerDecision: 'approved_new_version',
-        decisionNotes:
-          decisionNotes || `Approved into Scope Version v${created.versionNumber}`,
+        expectedVersionNumber: activeBaseline.versionNumber,
+        resolveChangeRequest: {
+          changeRequestId: chg.changeRequestId,
+          decisionNotes,
+        },
       });
 
       setConfirmingRequestId(null);
       setProposedItemsText('');
       setDecisionNotes('');
       await onRefresh();
-      setNotice(`Explicitly confirmed and locked Scope Version v${created.versionNumber}.`);
+      setNotice(`Atomically resolved change request and locked Scope Version v${created.versionNumber}.`);
     } catch (err) {
       setError(formatFriendlyFirestoreError(err));
     } finally {
@@ -198,7 +207,7 @@ export function ScopeGuardView({
         <select
           value={selectedProjectId}
           onChange={(e) => setSelectedProjectId(e.target.value)}
-          className="rounded-xl bg-[#15263B] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+          className="cf-glass-input rounded-xl px-3.5 py-2 text-sm text-white"
         >
           {projects.length === 0 && <option value="">No projects yet</option>}
           {projects.map((p) => (
@@ -263,7 +272,7 @@ export function ScopeGuardView({
               </ul>
             </div>
 
-            <form onSubmit={handleEvaluate} className="lg:col-span-7 cf-card rounded-2xl p-6 space-y-4">
+            <form onSubmit={handleEvaluate} className="lg:col-span-7 cf-card cf-gloss-sheen rounded-2xl p-6 space-y-4">
               <div className="space-y-1">
                 <h3 className="text-base font-semibold text-white">
                   Evaluate New Client Request
@@ -280,7 +289,7 @@ export function ScopeGuardView({
                 value={newClientRequest}
                 onChange={(e) => setNewClientRequest(e.target.value)}
                 placeholder="Paste the client's follow-up message or requested changes..."
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-4 py-3 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-4 py-3 text-sm text-white"
               />
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -382,7 +391,7 @@ export function ScopeGuardView({
                         onChange={(e) => setDecisionNotes(e.target.value)}
                         maxLength={3000}
                         placeholder="Optional decision note (never fabricated by AI)..."
-                        className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                        className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-xs text-white"
                       />
 
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -400,7 +409,7 @@ export function ScopeGuardView({
                           type="button"
                           onClick={() => void handleDecision(chg, 'clarification_requested')}
                           disabled={processingDecision}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-[#192C42] border border-amber-400/35 text-amber-300 cursor-pointer"
+                          className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border-amber-400/35 text-amber-300 cursor-pointer"
                         >
                           <AlertCircle className="w-3.5 h-3.5" />
                           <span>Request Client Clarification</span>
@@ -410,45 +419,54 @@ export function ScopeGuardView({
                           type="button"
                           onClick={() => void handleDecision(chg, 'declined')}
                           disabled={processingDecision}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-[#192C42] border border-rose-400/35 text-rose-300 cursor-pointer"
+                          className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border-rose-400/35 text-rose-300 cursor-pointer"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>Decline / Keep Baseline</span>
                         </button>
                       </div>
 
-                      {confirmingRequestId === chg.changeRequestId && (
-                        <div className="rounded-xl bg-[#071321]/80 border border-[#42DDF2]/40 p-4 space-y-3">
-                          <div className="text-xs font-semibold text-white">
-                            Explicit Confirmation Required: Review items to append to Scope Version
-                            v{activeBaseline.versionNumber + 1}
-                          </div>
-                          <textarea
-                            rows={4}
-                            value={proposedItemsText}
-                            onChange={(e) => setProposedItemsText(e.target.value)}
-                            placeholder="One scope item per line..."
-                            className="w-full rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
-                          />
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => void handleConfirmNewVersion(chg)}
-                              disabled={processingDecision}
-                              className="cf-cyan-btn px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
-                            >
-                              Confirm New Scope Version v{activeBaseline.versionNumber + 1}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmingRequestId(null)}
-                              className="px-4 py-2 rounded-lg text-xs bg-[#192C42] text-[#AAB9CC] cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                      <AnimatePresence>
+                        {confirmingRequestId === chg.changeRequestId && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            exit={{ opacity: 0, height: 0 }}
+                            className="overflow-hidden"
+                          >
+                            <div className="rounded-xl bg-[#071321]/80 border border-[#42DDF2]/40 p-4 space-y-3">
+                              <div className="text-xs font-semibold text-white">
+                                Explicit Confirmation Required: Review items to append to Scope Version
+                                v{activeBaseline.versionNumber + 1}
+                              </div>
+                              <textarea
+                                rows={4}
+                                value={proposedItemsText}
+                                onChange={(e) => setProposedItemsText(e.target.value)}
+                                placeholder="One scope item per line..."
+                                className="cf-glass-input w-full rounded-lg px-3 py-2 text-xs text-white"
+                              />
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleConfirmNewVersion(chg)}
+                                  disabled={processingDecision}
+                                  className="cf-cyan-btn px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                                >
+                                  Confirm New Scope Version v{activeBaseline.versionNumber + 1}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmingRequestId(null)}
+                                  className="cf-glass-btn px-4 py-2 rounded-lg text-xs text-[#AAB9CC] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
                   )}
                 </div>

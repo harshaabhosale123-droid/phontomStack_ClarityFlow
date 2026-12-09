@@ -6,10 +6,12 @@ import {
   FileCheck2,
   KeyRound,
   Link2Off,
+  Mail,
   PlusCircle,
   ShieldAlert,
   User,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
 import {
   createIntakeLinkRecord,
@@ -42,6 +44,7 @@ interface ProjectDetailViewProps {
   onRunAnalysis: (projectId: string) => void;
   onOpenBriefEditor: (projectId: string) => void;
   onOpenScopeGuard: (projectId: string) => void;
+  onOpenMail?: (projectId: string) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -65,10 +68,12 @@ export function ProjectDetailView({
   onRunAnalysis,
   onOpenBriefEditor,
   onOpenScopeGuard,
+  onOpenMail,
   onRefresh,
 }: ProjectDetailViewProps) {
   const [tab, setTab] = useState<DetailTab>('overview');
   const [linkLabel, setLinkLabel] = useState('Discovery Intake Token');
+  const [expiresInDays, setExpiresInDays] = useState(7);
   const [creatingLink, setCreatingLink] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [generatedTokenNotice, setGeneratedTokenNotice] = useState<string | null>(null);
@@ -86,9 +91,14 @@ export function ProjectDetailView({
     setLinkError(null);
     setGeneratedTokenNotice(null);
     try {
-      const { rawToken } = await createIntakeLinkRecord(ownerUid, project.projectId, linkLabel, 7);
+      const { rawToken } = await createIntakeLinkRecord(
+        ownerUid,
+        project.projectId,
+        linkLabel,
+        expiresInDays,
+      );
       setGeneratedTokenNotice(
-        `Hashed token metadata stored in Firestore (only SHA-256 hash persisted). Token preview: ${rawToken.slice(0, 12)}... — Public submission endpoint remains disabled until Firebase Admin service account access is configured.`,
+        `256-bit high-entropy token generated (expires in ${expiresInDays} days; only SHA-256 hash persisted). Token preview: ${rawToken.slice(0, 12)}... — Public submission remains explicitly disabled because Firebase Admin verification is unavailable.`,
       );
       await onRefresh();
     } catch (err) {
@@ -120,17 +130,27 @@ export function ProjectDetailView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onOpenMail && (
+            <button
+              type="button"
+              onClick={() => onOpenMail(project.projectId)}
+              className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+            >
+              <Mail className="w-3.5 h-3.5 text-[#42DDF2]" />
+              <span>Mail Client</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onOpenBriefEditor(project.projectId)}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#192C42] border border-slate-400/20 hover:border-[#42DDF2]/40 text-white cursor-pointer"
+            className="cf-glass-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
           >
             Edit Brief &amp; Approve Scope
           </button>
           <button
             type="button"
             onClick={() => onOpenScopeGuard(project.projectId)}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#192C42] border border-[#A18BFF]/35 hover:border-[#A18BFF] text-[#A18BFF] cursor-pointer"
+            className="cf-glass-btn px-3.5 py-2 rounded-xl text-xs font-semibold border-[#A18BFF]/35 hover:border-[#A18BFF] text-[#A18BFF] cursor-pointer"
           >
             Scope Guard
           </button>
@@ -165,7 +185,7 @@ export function ProjectDetailView({
             className={`px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
               tab === id
                 ? 'bg-[#42DDF2]/15 text-[#42DDF2] border border-[#42DDF2]/35'
-                : 'bg-[#15263B] text-[#AAB9CC] border border-slate-400/15 hover:text-white'
+                : 'cf-card-secondary text-[#AAB9CC] hover:text-white'
             }`}
           >
             {label}
@@ -173,6 +193,14 @@ export function ProjectDetailView({
         ))}
       </div>
 
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        >
       {tab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 cf-card rounded-2xl p-6 space-y-4">
@@ -430,13 +458,23 @@ export function ProjectDetailView({
               onChange={(e) => setLinkLabel(e.target.value)}
               maxLength={120}
               placeholder="Intake label (e.g. Discovery Questionnaire)"
-              className="flex-1 rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+              className="cf-glass-input flex-1 rounded-xl px-3.5 py-2 text-sm text-white"
             />
+            <select
+              value={expiresInDays}
+              onChange={(e) => setExpiresInDays(Number(e.target.value))}
+              aria-label="Token expiration window"
+              className="cf-glass-input rounded-xl px-3 py-2 text-xs text-white"
+            >
+              <option value={7}>7 days</option>
+              <option value={14}>14 days</option>
+              <option value={30}>30 days</option>
+            </select>
             <button
               type="button"
               onClick={() => void handleCreateIntakeToken()}
               disabled={creatingLink}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#192C42] border border-[#42DDF2]/40 text-[#42DDF2] hover:bg-[#42DDF2]/15 cursor-pointer whitespace-nowrap"
+              className="cf-glass-btn px-4 py-2 rounded-xl text-xs font-semibold border-[#42DDF2]/40 text-[#42DDF2] hover:bg-[#42DDF2]/15 cursor-pointer whitespace-nowrap"
             >
               Generate Hashed Token Metadata
             </button>
@@ -493,6 +531,8 @@ export function ProjectDetailView({
           )}
         </div>
       )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

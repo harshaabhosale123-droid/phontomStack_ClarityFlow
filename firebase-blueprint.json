@@ -10,6 +10,16 @@
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "profileImage": { "type": "string", "maxLength": 500 },
         "accountType": { "type": "string", "enum": ["freelancer", "agency", "consultant"] },
+        "portalRole": { "type": "string", "enum": ["freelancer", "client"] },
+        "headline": { "type": "string", "maxLength": 160 },
+        "bio": { "type": "string", "maxLength": 2000 },
+        "specialty": { "type": "string", "maxLength": 120 },
+        "skills": { "type": "array" },
+        "location": { "type": "string", "maxLength": 120 },
+        "hourlyRate": { "type": "string", "maxLength": 60 },
+        "portfolioUrl": { "type": "string", "maxLength": 500 },
+        "availability": { "type": "string", "enum": ["available", "limited", "booked"] },
+        "companyName": { "type": "string", "maxLength": 120 },
         "plan": { "type": "string", "enum": ["starter", "professional", "agency"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -45,6 +55,8 @@
         "clientEmail": { "type": "string", "maxLength": 200 },
         "projectDescription": { "type": "string", "maxLength": 15000 },
         "projectStatus": { "type": "string", "enum": ["draft", "analyzing", "clarifying", "approved", "archived"] },
+        "latestScopeVersionNumber": { "type": "integer" },
+        "activeScopeVersionId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -146,6 +158,58 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["linkId", "ownerUid", "projectId", "tokenHash", "label", "revoked", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "SharedBrief": {
+      "title": "SharedBrief",
+      "description": "Sanitized client-facing brief & scope snapshot shared by a freelancer with a verified client email.",
+      "type": "object",
+      "properties": {
+        "shareId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "freelancerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "freelancerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "freelancerHeadline": { "type": "string", "maxLength": 160 },
+        "freelancerSpecialty": { "type": "string", "maxLength": 120 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "overviewSummary": { "type": "string", "maxLength": 8000 },
+        "confirmedScope": { "type": "array" },
+        "deliverables": { "type": "array" },
+        "clarificationQuestions": { "type": "array" },
+        "clientAnswers": { "type": "object" },
+        "clientFeedback": { "type": "string", "maxLength": 4000 },
+        "proposalSummary": { "type": "object" },
+        "status": { "type": "string", "enum": ["sent", "clarified", "approved", "change_requested"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shareId", "freelancerUid", "freelancerName", "projectId", "projectName", "clientName", "clientEmail", "overviewSummary", "confirmedScope", "deliverables", "clarificationQuestions", "clientAnswers", "status", "createdAt", "updatedAt"]
+    },
+    "MailDispatch": {
+      "title": "MailDispatch",
+      "description": "Coordination email record between freelancer and verified client linked to a ClarityFlow project.",
+      "type": "object",
+      "properties": {
+        "mailId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "freelancerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shareId": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["freelancer", "client"] },
+        "recipientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "category": { "type": "string", "enum": ["clarification", "proposal", "scope_notice", "client_reply", "general"] },
+        "deliveryChannel": { "type": "string", "enum": ["portal_and_mailto", "resend_api"] },
+        "status": { "type": "string", "enum": ["sent", "read"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mailId", "freelancerUid", "projectId", "senderUid", "senderName", "senderRole", "recipientEmail", "recipientName", "clientEmail", "subject", "body", "category", "deliveryChannel", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -180,6 +244,14 @@
     "/intakeLinks/{linkId}": {
       "schema": { "$ref": "#/entities/IntakeLink" },
       "description": "Hashed client intake link records owned by the freelancer."
+    },
+    "/sharedClientBriefs/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedBrief" },
+      "description": "Shared client-safe project briefs between freelancer and verified client email."
+    },
+    "/mailDispatches/{mailId}": {
+      "schema": { "$ref": "#/entities/MailDispatch" },
+      "description": "Tracked coordination mail dispatches and client replies."
     }
   }
 }

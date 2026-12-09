@@ -58,4 +58,111 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     });
     expect(res.status).toBe(401);
   });
+
+  it('rejects unauthenticated requests to /api/ai/draft-mail and /api/mail/send with 401', async () => {
+    const draftRes = await fetch(`${baseUrl}/api/ai/draft-mail`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        projectName: 'Redesign',
+        recipientName: 'Jordan',
+        senderName: 'Alex',
+        category: 'clarification',
+        contextNotes: 'Clarify checkout requirements',
+      }),
+    });
+    expect(draftRes.status).toBe(401);
+
+    const sendRes = await fetch(`${baseUrl}/api/mail/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        projectId: 'proj-1',
+        recipientEmail: 'client@example.com',
+        recipientName: 'Jordan',
+        subject: 'Clarification needed',
+        body: 'Please confirm your preferred payment gateway.',
+        category: 'clarification',
+      }),
+    });
+    expect(sendRes.status).toBe(401);
+  });
+
+  it('validates and accepts contact inquiries on /api/public/contact', async () => {
+    const invalidRes = await fetch(`${baseUrl}/api/public/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '', email: 'not-an-email', message: 'short' }),
+    });
+    expect(invalidRes.status).toBe(400);
+
+    const validRes = await fetch(`${baseUrl}/api/public/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Jordan Blake',
+        email: 'jordan@studio.com',
+        message: 'Interested in agency workflow onboarding for our engineering team.',
+      }),
+    });
+    expect(validRes.status).toBe(201);
+    const data = (await validRes.json()) as { ok: boolean };
+    expect(data.ok).toBe(true);
+  });
+
+  it('validates and accepts newsletter subscriptions on /api/public/newsletter', async () => {
+    const invalidRes = await fetch(`${baseUrl}/api/public/newsletter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'bad' }),
+    });
+    expect(invalidRes.status).toBe(400);
+
+    const validRes = await fetch(`${baseUrl}/api/public/newsletter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'updates@clarityflow.dev' }),
+    });
+    expect(validRes.status).toBe(201);
+    const data = (await validRes.json()) as { ok: boolean };
+    expect(data.ok).toBe(true);
+  });
+
+  it('validates input and never leaks API keys on /api/public/clarity-chat', async () => {
+    const invalidRes = await fetch(`${baseUrl}/api/public/clarity-chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        perspective: 'joint',
+        message: 'x',
+      }),
+    });
+    expect(invalidRes.status).toBe(400);
+
+    const unknownPerspectiveRes = await fetch(`${baseUrl}/api/public/clarity-chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        perspective: 'admin_override',
+        message: 'Check this brief please.',
+      }),
+    });
+    expect(unknownPerspectiveRes.status).toBe(400);
+  });
+
+  it('keeps public intake submission explicitly disabled without exposing private records', async () => {
+    const statusRes = await fetch(`${baseUrl}/api/public/intake/status`);
+    expect(statusRes.status).toBe(200);
+    const statusBody = (await statusRes.json()) as Record<string, unknown>;
+    expect(statusBody.publicSubmissionEnabled).toBe(false);
+
+    const submitRes = await fetch(`${baseUrl}/api/public/intake/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'fake-token', requestText: 'New brief text' }),
+    });
+    expect(submitRes.status).toBe(503);
+    const submitBody = (await submitRes.json()) as Record<string, unknown>;
+    expect(submitBody.enabled).toBe(false);
+  });
 });

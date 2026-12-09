@@ -1,23 +1,61 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
+  Briefcase,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
+  Compass,
+  Cpu,
   FileCheck2,
   GitCompare,
   HelpCircle,
+  Layers,
   PlayCircle,
   SearchCheck,
   ShieldCheck,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
+import {
+  AiCoordinationChatSection,
+  type ChatSeedRequest,
+} from '../components/AiCoordinationChatSection';
+import { ContactAndNewsletterSection } from '../components/ContactAndNewsletterSection';
+import { CoordinationVisualSection } from '../components/CoordinationVisualSection';
 import { HeroIllustration } from '../components/HeroIllustration';
+import { PerformanceChartSection } from '../components/PerformanceChartSection';
+import { PublicHeader } from '../components/PublicHeader';
+import {
+  ScrollParallaxGlow,
+  ScrollReveal,
+  Tilt3DGlassCard,
+} from '../components/ScrollAnimations';
+import { WorkflowDiagramSection } from '../components/WorkflowDiagramSection';
+import type { ClarityChatPerspective } from '../shared/schemas';
+import {
+  BLOG_ARTICLES,
+  CASE_STUDY_CATALOG,
+  EXPERTISE_PILLARS,
+  FAQ_ITEMS,
+  SERVICE_CATALOG,
+  type BlogCategory,
+  type CaseStudyItem,
+} from '../shared/contentCatalog';
 import { SAAS_PLANS } from '../shared/plans';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
+  initialSection?: string | null;
+  onConsumeInitialSection?: () => void;
   onGetStarted: () => void;
   onGoWorkspace: () => void;
+  onOpenService: (slug: string) => void;
+  onOpenCaseStudy: (slug: string) => void;
+  onOpenBlog: (slug: string) => void;
+  onOpenStyleGuide: () => void;
 }
 
 const HOW_IT_WORKS_STEPS = [
@@ -41,92 +79,165 @@ const HOW_IT_WORKS_STEPS = [
   },
 ];
 
-const CORE_FEATURES = [
+const SERVICE_ICONS: Record<string, typeof Sparkles> = {
+  'ai-requirement-extraction': Sparkles,
+  'evidence-verification': SearchCheck,
+  'contradiction-detection': GitCompare,
+  'ai-scope-guard': ShieldCheck,
+  'project-brief-editor': FileCheck2,
+  'proposal-sow-builder': Briefcase,
+};
+
+const WORKFLOW_PROFILES = [
   {
-    title: 'AI Requirement Extraction',
-    description:
-      'Break unstructured client emails and discovery notes into Confirmed, Unclear, and Missing requirements.',
-    icon: Sparkles,
+    role: 'Independent Software Developer',
+    focus: 'Fixed-Fee Web & SaaS Builds',
+    beforeState:
+      'Vague discovery threads hide integration dependencies, tentative ideas, and conflicting launch windows.',
+    clarityState:
+      'Every requirement is verified verbatim against client text, tentative phrases are held back from CONFIRMED scope, and open questions are sent prior to quoting.',
   },
   {
-    title: 'Evidence Verification',
-    description:
-      'Every extracted requirement is checked verbatim against the original client text—unverified claims are automatically downgraded.',
-    icon: SearchCheck,
+    role: 'Product Design Studio',
+    focus: 'UX Audits & Design Systems',
+    beforeState:
+      'Clients casually ask for extra templates or brand assets mid-sprint without recognizing baseline changes.',
+    clarityState:
+      'Approved v1 deliverables lock cleanly inside Project Briefs while Scope Guard flags additional pages as NEW_SCOPE before studio hours slip.',
   },
   {
-    title: 'Contradiction Detection',
-    description:
-      'Surface conflicting client statements side by side with both original quotations preserved and neutral clarification prompts.',
-    icon: GitCompare,
-  },
-  {
-    title: 'Smart Clarification Questions',
-    description:
-      'Generate prioritized HIGH, MEDIUM, and LOW questions linked directly to ambiguous or missing requirements.',
-    icon: HelpCircle,
-  },
-  {
-    title: 'Project Brief Generation',
-    description:
-      'Review, edit, add private freelancer notes, resolve open questions, and export client-facing PDFs in one click.',
-    icon: FileCheck2,
-  },
-  {
-    title: 'Freelancer Scope Protection',
-    description:
-      'Lock approved scope baselines as versioned records and run AI Scope Guard against new client requests before agreeing to changes.',
-    icon: ShieldCheck,
+    role: 'Boutique Digital Agency',
+    focus: 'Multi-Client Discovery & Handoff',
+    beforeState:
+      'Sales discovery notes, internal risk concerns, and client-facing proposals live across scattered documents.',
+    clarityState:
+      'Private internal notes stay workspace-only while client PDFs and Scope of Work tables reflect verified agreements and freelancer-confirmed milestones.',
   },
 ];
 
-export function LandingPage({ isAuthenticated, onGetStarted, onGoWorkspace }: LandingPageProps) {
+const PLAN_COMPARISON_ROWS = [
+  {
+    capability: 'AI Requirement Extraction & Triage',
+    starter: 'Included',
+    pro: 'Included',
+    agency: 'Included',
+  },
+  {
+    capability: 'Verbatim Quote & Conditional Safeguards',
+    starter: 'Included',
+    pro: 'Included',
+    agency: 'Included',
+  },
+  {
+    capability: 'Versioned Scope Guard Baselines',
+    starter: 'Active Preview',
+    pro: 'Unlimited (Soon)',
+    agency: 'Team Shared (Soon)',
+  },
+  {
+    capability: 'Proposal & Scope of Work PDF Export',
+    starter: 'Included',
+    pro: 'Included',
+    agency: 'Agency Templates (Soon)',
+  },
+  {
+    capability: 'Multi-Seat Team Governance',
+    starter: 'Solo Owner',
+    pro: 'Solo Owner',
+    agency: 'Coming Soon',
+  },
+];
+
+const CASE_CATEGORIES: ('All' | CaseStudyItem['category'])[] = [
+  'All',
+  'Scope Protection',
+  'Agency Discovery',
+  'SaaS MVP',
+];
+
+const BLOG_CATEGORIES: BlogCategory[] = [
+  'All',
+  'Requirements',
+  'Scope Protection',
+  'AI Safety',
+  'Freelance Ops',
+];
+
+export function LandingPage({
+  isAuthenticated,
+  initialSection,
+  onConsumeInitialSection,
+  onGetStarted,
+  onGoWorkspace,
+  onOpenService,
+  onOpenCaseStudy,
+  onOpenBlog,
+  onOpenStyleGuide,
+}: LandingPageProps) {
   const handlePrimaryAction = isAuthenticated ? onGoWorkspace : onGetStarted;
+
+  const [caseCategory, setCaseCategory] = useState<'All' | CaseStudyItem['category']>('All');
+  const [blogCategory, setBlogCategory] = useState<BlogCategory>('All');
+  const [openFaqId, setOpenFaqId] = useState<string>(FAQ_ITEMS[0].id);
+  const [chatSeed, setChatSeed] = useState<ChatSeedRequest | null>(null);
+
+  const handleTestScenarioInChat = (
+    prompt: string,
+    perspective: ClarityChatPerspective,
+  ) => {
+    setChatSeed({
+      id: Date.now(),
+      prompt,
+      perspective,
+    });
+  };
+
+  const scrollToSection = (sectionId?: string) => {
+    if (!sectionId || sectionId === 'home') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const target = document.getElementById(sectionId);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  useEffect(() => {
+    if (initialSection) {
+      const id = initialSection;
+      onConsumeInitialSection?.();
+      requestAnimationFrame(() => {
+        if (id === 'home') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
+  }, [initialSection, onConsumeInitialSection]);
+
+  const visibleCaseStudies =
+    caseCategory === 'All'
+      ? CASE_STUDY_CATALOG
+      : CASE_STUDY_CATALOG.filter((c) => c.category === caseCategory);
+
+  const visibleArticles =
+    blogCategory === 'All'
+      ? BLOG_ARTICLES
+      : BLOG_ARTICLES.filter((a) => a.category === blogCategory);
 
   return (
     <div className="min-h-screen bg-[#071321] text-white flex flex-col">
-      {/* Header matching 3-zone Top Bar Contract & reference screenshot */}
-      <header className="sticky top-0 z-30 bg-[#101E30]/95 backdrop-blur-md border-b border-slate-400/15">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
-          <a
-            href="#home"
-            className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-          >
-            <BrandMark size={28} />
-            <span>ClarityFlow</span>
-          </a>
+      <PublicHeader
+        isAuthenticated={isAuthenticated}
+        onNavigateHome={scrollToSection}
+        onPrimaryAction={handlePrimaryAction}
+      />
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#AAB9CC]">
-            <a href="#home" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Home
-            </a>
-            <a
-              href="#how-it-works"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              How It Works
-            </a>
-            <a href="#features" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Features
-            </a>
-            <a href="#pricing" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Pricing
-            </a>
-          </nav>
+      <main className="flex-1 relative overflow-x-clip">
+        <ScrollParallaxGlow />
 
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={handlePrimaryAction}
-              className="cf-cyan-btn px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {isAuthenticated ? 'Open Workspace' : 'Get Started'}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1">
         {/* Hero Section */}
         <section id="home" className="relative overflow-hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-12 pb-16 lg:pt-20 lg:pb-20">
@@ -159,7 +270,7 @@ export function LandingPage({ isAuthenticated, onGetStarted, onGoWorkspace }: La
 
                   <a
                     href="#how-it-works"
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm sm:text-base font-medium text-white bg-[#15263B] border border-slate-400/20 hover:border-[#42DDF2]/50 transition-colors whitespace-nowrap"
+                    className="cf-glass-btn inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm sm:text-base font-medium text-white whitespace-nowrap"
                   >
                     <PlayCircle className="w-4 h-4 text-[#42DDF2]" />
                     <span>See How It Works</span>
@@ -176,162 +287,587 @@ export function LandingPage({ isAuthenticated, onGetStarted, onGoWorkspace }: La
 
         {/* How It Works Section */}
         <section id="how-it-works" className="max-w-7xl mx-auto px-4 sm:px-8 py-12">
-          <div className="mb-8">
+          <ScrollReveal className="mb-8">
             <h2 className="text-2xl sm:text-3xl font-bold text-white">How It Works</h2>
             <p className="text-sm text-[#AAB9CC] mt-1">
               Never assume. Always clarify before committing to a timeline or price.
             </p>
-          </div>
+          </ScrollReveal>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {HOW_IT_WORKS_STEPS.map((step) => {
+            {HOW_IT_WORKS_STEPS.map((step, idx) => {
               const Icon = step.icon;
               return (
-                <div
+                <ScrollReveal
                   key={step.num}
-                  className="cf-card rounded-2xl p-6 flex items-start gap-4 hover:border-[#42DDF2]/35 transition-colors"
+                  direction={idx % 2 === 0 ? 'up' : 'down'}
+                  delay={idx * 0.07}
+                  className="h-full"
                 >
-                  <div
-                    className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 ${step.accent}`}
-                  >
-                    <Icon className="w-6 h-6" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <h3 className="text-base font-semibold text-white">{step.num}</h3>
-                    <p className="text-sm text-[#AAB9CC] leading-relaxed">{step.description}</p>
-                  </div>
-                </div>
+                  <Tilt3DGlassCard>
+                    <div className="cf-card cf-glass-interactive rounded-2xl p-6 flex items-start gap-4 h-full">
+                      <div
+                        className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ${step.accent}`}
+                      >
+                        <Icon className="w-6 h-6" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <h3 className="text-base font-semibold text-white">{step.num}</h3>
+                        <p className="text-sm text-[#AAB9CC] leading-relaxed">{step.description}</p>
+                      </div>
+                    </div>
+                  </Tilt3DGlassCard>
+                </ScrollReveal>
               );
             })}
           </div>
 
-          {/* Factual Trust Strip — no fabricated customer metrics */}
-          <div className="mt-8 cf-card-secondary rounded-2xl px-6 py-5 grid grid-cols-1 md:grid-cols-3 gap-4 md:divide-x md:divide-slate-400/15">
-            <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-white">
-              <CheckCircle2 className="w-4 h-4 text-[#42DDF2] shrink-0" />
-              <span>Evidence-linked analysis</span>
+          {/* Factual Trust Strip */}
+          <ScrollReveal delay={0.12}>
+            <div className="mt-8 cf-card-secondary rounded-2xl px-6 py-5 grid grid-cols-1 md:grid-cols-3 gap-4 md:divide-x md:divide-slate-400/15">
+              <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-white">
+                <CheckCircle2 className="w-4 h-4 text-[#42DDF2] shrink-0" />
+                <span>Evidence-linked analysis</span>
+              </div>
+              <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-white">
+                <CheckCircle2 className="w-4 h-4 text-[#A18BFF] shrink-0" />
+                <span>Freelancer-focused workflow</span>
+              </div>
+              <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-white">
+                <CheckCircle2 className="w-4 h-4 text-[#42DDF2] shrink-0" />
+                <span>Scope-aware project management</span>
+              </div>
             </div>
-            <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-white">
-              <CheckCircle2 className="w-4 h-4 text-[#A18BFF] shrink-0" />
-              <span>Freelancer-focused workflow</span>
-            </div>
-            <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-white">
-              <CheckCircle2 className="w-4 h-4 text-[#42DDF2] shrink-0" />
-              <span>Scope-aware project management</span>
-            </div>
-          </div>
+          </ScrollReveal>
         </section>
 
-        {/* Features Section */}
+        {/* AI Services & Capabilities Showcase (with dedicated Detail Pages) */}
         <section id="features" className="max-w-7xl mx-auto px-4 sm:px-8 py-14">
-          <div className="max-w-2xl mb-10">
-            <h2 className="text-2xl sm:text-3xl font-bold text-white">
-              Built for clear client agreements
-            </h2>
-            <p className="text-sm sm:text-base text-[#AAB9CC] mt-2">
-              Every requirement, deliverable, and scope change is tied back to verifiable client
-              statements so nothing slips through discovery.
-            </p>
-          </div>
+          <ScrollReveal className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#42DDF2] mb-2">
+                <Cpu className="w-4 h-4" />
+                <span>AI Services &amp; Capabilities</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-white">
+                Built for clear client agreements
+              </h2>
+              <p className="text-sm sm:text-base text-[#AAB9CC] mt-2">
+                Every requirement, deliverable, and scope change runs through deterministic
+                TypeScript safeguards tied back to verbatim client statements.
+              </p>
+            </div>
+          </ScrollReveal>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {CORE_FEATURES.map((feat) => {
-              const Icon = feat.icon;
+            {SERVICE_CATALOG.map((service, idx) => {
+              const Icon = SERVICE_ICONS[service.slug] || Sparkles;
               return (
-                <div key={feat.title} className="cf-card rounded-2xl p-6 space-y-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#192C42] border border-[#42DDF2]/25 flex items-center justify-center text-[#42DDF2]">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-base font-semibold text-white">{feat.title}</h3>
-                  <p className="text-sm text-[#AAB9CC] leading-relaxed">{feat.description}</p>
-                </div>
+                <ScrollReveal
+                  key={service.slug}
+                  direction={idx % 2 === 0 ? 'up' : 'down'}
+                  delay={(idx % 3) * 0.07}
+                  className="h-full"
+                >
+                  <Tilt3DGlassCard>
+                    <div className="cf-card cf-glass-interactive rounded-2xl p-6 flex flex-col justify-between gap-5 h-full">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-[#42DDF2]/30 flex items-center justify-center text-[#42DDF2] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+                            <Icon className="w-5 h-5" />
+                          </div>
+                          <span className="text-xs font-medium text-[#A18BFF]">{service.category}</span>
+                        </div>
+
+                        <h3 className="text-base font-semibold text-white">{service.title}</h3>
+                        <p className="text-sm text-[#AAB9CC] leading-relaxed">{service.summary}</p>
+                      </div>
+
+                      <div className="pt-3 border-t border-slate-400/15 flex items-center justify-between">
+                        <span className="font-mono-data text-[11px] text-[#AAB9CC]">
+                          {service.pipelineSteps.length} pipeline stages
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onOpenService(service.slug)}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#42DDF2] hover:underline cursor-pointer"
+                        >
+                          <span>Capability detail</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </Tilt3DGlassCard>
+                </ScrollReveal>
               );
             })}
           </div>
         </section>
 
-        {/* Pricing Section */}
-        <section id="pricing" className="max-w-7xl mx-auto px-4 sm:px-8 py-14">
-          <div className="max-w-2xl mb-10">
+        {/* Interactive Visual Pipeline & Verification Diagram */}
+        <WorkflowDiagramSection onExploreServices={onOpenService} />
+
+        {/* Freelancer-Client-AI Coordination Visual */}
+        <CoordinationVisualSection onTestInChat={handleTestScenarioInChat} />
+
+        {/* Live Animated AI Coordination Chat */}
+        <AiCoordinationChatSection
+          seedRequest={chatSeed}
+          onOpenWorkspace={handlePrimaryAction}
+        />
+
+        {/* Data Visualization & Brief Clarity Performance Section */}
+        <PerformanceChartSection onOpenCaseStudy={onOpenCaseStudy} />
+
+        {/* Case Study & Workflow Showcase Layouts */}
+        <section id="case-studies" className="max-w-7xl mx-auto px-4 sm:px-8 py-14">
+          <ScrollReveal className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-10">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#A18BFF] mb-2">
+                <Layers className="w-4 h-4" />
+                <span>Workflow Case Studies</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-white">
+                Representative Project Scenarios
+              </h2>
+              <p className="text-sm sm:text-base text-[#AAB9CC] mt-2">
+                Explore how ClarityFlow isolates confirmed scope, flags conditional requests, and
+                catches conflicting project expectations before commitments are signed.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter case studies">
+              {CASE_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCaseCategory(cat)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                    caseCategory === cat
+                      ? 'bg-[#42DDF2]/18 text-[#42DDF2] border border-[#42DDF2]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
+                      : 'bg-white/[0.04] backdrop-blur-md text-[#AAB9CC] border border-white/10 hover:text-white hover:border-white/25'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </ScrollReveal>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {visibleCaseStudies.map((cs, idx) => (
+              <ScrollReveal
+                key={cs.slug}
+                direction={idx % 2 === 0 ? 'up' : 'down'}
+                delay={idx * 0.07}
+                className="h-full"
+              >
+                <Tilt3DGlassCard>
+                  <article className="cf-card cf-glass-interactive rounded-2xl p-6 flex flex-col justify-between gap-5 h-full">
+                    <div className="space-y-4">
+                      <div className="text-xs text-[#AAB9CC]">
+                        <span className="text-[#42DDF2] font-medium">{cs.category}</span>
+                        <span className="mx-2" aria-hidden="true">
+                          ·
+                        </span>
+                        <span>{cs.scenarioLabel}</span>
+                      </div>
+
+                      <h3 className="text-lg font-semibold text-white leading-snug">{cs.title}</h3>
+                      <p className="text-sm text-[#AAB9CC] leading-relaxed">{cs.summary}</p>
+
+                      <div className="cf-card-secondary rounded-xl p-3.5 text-xs text-slate-200 italic">
+                        {cs.rawExcerpt}
+                      </div>
+                    </div>
+
+                    <div className="space-y-4 pt-3 border-t border-slate-400/15">
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="cf-card-secondary rounded-lg py-2 px-2">
+                          <div className="font-mono-data text-sm font-bold text-[#42DDF2]">
+                            {cs.breakdown.confirmed}
+                          </div>
+                          <div className="text-[11px] text-[#AAB9CC]">Confirmed</div>
+                        </div>
+                        <div className="cf-card-secondary rounded-lg py-2 px-2">
+                          <div className="font-mono-data text-sm font-bold text-amber-300">
+                            {cs.breakdown.unclear}
+                          </div>
+                          <div className="text-[11px] text-[#AAB9CC]">Unclear</div>
+                        </div>
+                        <div className="cf-card-secondary rounded-lg py-2 px-2">
+                          <div className="font-mono-data text-sm font-bold text-[#A18BFF]">
+                            {cs.breakdown.contradictions}
+                          </div>
+                          <div className="text-[11px] text-[#AAB9CC]">Conflicts</div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenCaseStudy(cs.slug)}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#42DDF2] hover:underline cursor-pointer"
+                      >
+                        <span>Open scenario breakdown</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </article>
+                </Tilt3DGlassCard>
+              </ScrollReveal>
+            ))}
+          </div>
+        </section>
+
+        {/* Team Expertise & Freelancer Workflow Fit Section */}
+        <section id="expertise" className="max-w-7xl mx-auto px-4 sm:px-8 py-14 space-y-12">
+          <div>
+            <ScrollReveal className="max-w-2xl mb-8">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#42DDF2] mb-2">
+                <Users className="w-4 h-4" />
+                <span>Engineering Architecture &amp; Expertise</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-white">
+                Built on deterministic verification principles
+              </h2>
+              <p className="text-sm sm:text-base text-[#AAB9CC] mt-2">
+                ClarityFlow pairs server-side Gemini reasoning with strict TypeScript guards,
+                versioned baselines, and isolated per-owner persistence.
+              </p>
+            </ScrollReveal>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {EXPERTISE_PILLARS.map((pillar, idx) => (
+                <ScrollReveal
+                  key={pillar.title}
+                  direction={idx % 2 === 0 ? 'up' : 'down'}
+                  delay={idx * 0.06}
+                  className="h-full"
+                >
+                  <Tilt3DGlassCard>
+                    <div className="cf-card cf-glass-interactive rounded-2xl p-6 space-y-3 h-full">
+                      <div className="font-mono-data text-xs text-[#42DDF2]">0{idx + 1}</div>
+                      <h3 className="text-base font-semibold text-white">{pillar.title}</h3>
+                      <div className="text-xs font-medium text-[#A18BFF]">{pillar.role}</div>
+                      <p className="text-xs text-[#AAB9CC] leading-relaxed">{pillar.description}</p>
+                    </div>
+                  </Tilt3DGlassCard>
+                </ScrollReveal>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-6">
+            <ScrollReveal className="max-w-2xl">
+              <h3 className="text-xl sm:text-2xl font-bold text-white">
+                Designed around real freelancer delivery roles
+              </h3>
+              <p className="text-sm text-[#AAB9CC] mt-1">
+                Structured discovery workflows tailored to how independent builders, studios, and
+                agencies protect project scope.
+              </p>
+            </ScrollReveal>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {WORKFLOW_PROFILES.map((profile, idx) => (
+                <ScrollReveal
+                  key={profile.role}
+                  direction={idx % 2 === 0 ? 'down' : 'up'}
+                  delay={idx * 0.07}
+                  className="h-full"
+                >
+                  <div className="cf-card cf-glass-interactive rounded-2xl p-6 space-y-4 h-full">
+                    <div>
+                      <div className="text-xs font-medium text-[#42DDF2]">{profile.focus}</div>
+                      <h4 className="text-base font-semibold text-white mt-1">{profile.role}</h4>
+                    </div>
+
+                    <div className="cf-card-secondary rounded-xl p-3.5 space-y-1">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#AAB9CC]">
+                        Typical Risk
+                      </div>
+                      <p className="text-xs text-[#AAB9CC] leading-relaxed">{profile.beforeState}</p>
+                    </div>
+
+                    <div className="cf-card-secondary rounded-xl p-3.5 space-y-1">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#42DDF2]">
+                        With ClarityFlow
+                      </div>
+                      <p className="text-xs text-slate-200 leading-relaxed">{profile.clarityState}</p>
+                    </div>
+                  </div>
+                </ScrollReveal>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Pricing Section + Comparison Matrix */}
+        <section id="pricing" className="max-w-7xl mx-auto px-4 sm:px-8 py-14 space-y-10">
+          <ScrollReveal className="max-w-2xl">
             <h2 className="text-2xl sm:text-3xl font-bold text-white">Plans &amp; Packaging</h2>
             <p className="text-sm sm:text-base text-[#AAB9CC] mt-2">
               Start analyzing project briefs today. Paid billing tiers are configurable and clearly
               marked as coming soon until billing is enabled.
             </p>
-          </div>
+          </ScrollReveal>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {SAAS_PLANS.map((plan) => (
-              <div
+            {SAAS_PLANS.map((plan, idx) => (
+              <ScrollReveal
                 key={plan.id}
-                className={`cf-card rounded-2xl p-7 flex flex-col justify-between space-y-6 ${
-                  plan.id === 'professional' ? 'border-[#42DDF2]/40' : ''
-                }`}
+                direction={idx % 2 === 0 ? 'up' : 'down'}
+                delay={idx * 0.07}
+                className="h-full"
               >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-xl font-semibold text-white">{plan.name}</h3>
-                      <p className="text-xs text-[#AAB9CC] mt-0.5">{plan.audience}</p>
+                <Tilt3DGlassCard>
+                  <div
+                    className={`cf-card cf-glass-interactive rounded-2xl p-7 flex flex-col justify-between space-y-6 h-full ${
+                      plan.id === 'professional'
+                        ? 'cf-gloss-sheen border-[#42DDF2]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_22px_50px_-20px_rgba(66,221,242,0.25)]'
+                        : ''
+                    }`}
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <h3 className="text-xl font-semibold text-white">{plan.name}</h3>
+                          <p className="text-xs text-[#AAB9CC] mt-0.5">{plan.audience}</p>
+                        </div>
+                        <span className="text-xs font-medium text-[#42DDF2]">
+                          {plan.billingStatus}
+                        </span>
+                      </div>
+
+                      <div className="text-2xl font-bold text-white">{plan.pricingLabel}</div>
+                      <p className="text-sm text-[#AAB9CC] leading-relaxed">{plan.description}</p>
+
+                      <ul className="space-y-2.5 pt-2 border-t border-slate-400/15">
+                        {plan.highlights.map((item) => (
+                          <li key={item} className="flex items-start gap-2.5 text-sm text-slate-200">
+                            <CheckCircle2 className="w-4 h-4 text-[#42DDF2] shrink-0 mt-0.5" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <span className="text-xs font-medium text-[#42DDF2]">
-                      {plan.billingStatus}
-                    </span>
+
+                    {plan.id === 'starter' ? (
+                      <button
+                        type="button"
+                        onClick={handlePrimaryAction}
+                        className="cf-cyan-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold cursor-pointer"
+                      >
+                        {isAuthenticated ? 'Go to Workspace' : 'Start Free Preview'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full py-2.5 px-4 rounded-xl text-sm font-medium bg-[#192C42] text-[#AAB9CC] border border-slate-400/20 cursor-not-allowed"
+                      >
+                        Billing Coming Soon
+                      </button>
+                    )}
+                  </div>
+                </Tilt3DGlassCard>
+              </ScrollReveal>
+            ))}
+          </div>
+
+          {/* Package Comparison Table */}
+          <ScrollReveal delay={0.1}>
+            <div className="cf-card rounded-2xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-400/15 bg-[#101E30]/70 text-xs uppercase tracking-wider text-[#AAB9CC]">
+                      <th className="py-3.5 px-5 font-semibold">Workflow Capability</th>
+                      <th className="py-3.5 px-5 font-semibold text-white">Starter</th>
+                      <th className="py-3.5 px-5 font-semibold text-white">Professional</th>
+                      <th className="py-3.5 px-5 font-semibold text-white">Agency / Team</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-400/10 text-xs sm:text-sm">
+                    {PLAN_COMPARISON_ROWS.map((row) => (
+                      <tr key={row.capability} className="hover:bg-[#192C42]/50 transition-colors">
+                        <td className="py-3.5 px-5 font-medium text-white">{row.capability}</td>
+                        <td className="py-3.5 px-5 text-[#42DDF2]">{row.starter}</td>
+                        <td className="py-3.5 px-5 text-[#AAB9CC]">{row.pro}</td>
+                        <td className="py-3.5 px-5 text-[#AAB9CC]">{row.agency}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </ScrollReveal>
+        </section>
+
+        {/* Blog & Engineering Insights with Category Filter */}
+        <section id="blog" className="max-w-7xl mx-auto px-4 sm:px-8 py-14">
+          <ScrollReveal className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-10">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#42DDF2] mb-2">
+                <BookOpen className="w-4 h-4" />
+                <span>Engineering &amp; Freelance Journal</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-white">
+                Guides on Discovery &amp; Scope Protection
+              </h2>
+              <p className="text-sm sm:text-base text-[#AAB9CC] mt-2">
+                Practical playbooks covering verbatim evidence checks, conditional phrasing, and
+                clean client PDF handoffs.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter blog categories">
+              {BLOG_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setBlogCategory(cat)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                    blogCategory === cat
+                      ? 'bg-[#42DDF2]/18 text-[#42DDF2] border border-[#42DDF2]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
+                      : 'bg-white/[0.04] backdrop-blur-md text-[#AAB9CC] border border-white/10 hover:text-white hover:border-white/25'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </ScrollReveal>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {visibleArticles.map((article, idx) => (
+              <ScrollReveal
+                key={article.slug}
+                direction={idx % 2 === 0 ? 'up' : 'down'}
+                delay={(idx % 2) * 0.07}
+                className="h-full"
+              >
+                <article className="cf-card cf-glass-interactive rounded-2xl p-6 flex flex-col justify-between gap-4 h-full">
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#AAB9CC]">
+                      <span className="text-[#42DDF2] font-medium">{article.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{article.publishedLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{article.readTime}</span>
+                    </div>
+
+                    <h3 className="text-lg font-semibold text-white leading-snug">{article.title}</h3>
+                    <p className="text-sm text-[#AAB9CC] leading-relaxed">{article.excerpt}</p>
                   </div>
 
-                  <div className="text-2xl font-bold text-white">{plan.pricingLabel}</div>
-                  <p className="text-sm text-[#AAB9CC] leading-relaxed">{plan.description}</p>
-
-                  <ul className="space-y-2.5 pt-2 border-t border-slate-400/15">
-                    {plan.highlights.map((item) => (
-                      <li key={item} className="flex items-start gap-2.5 text-sm text-slate-200">
-                        <CheckCircle2 className="w-4 h-4 text-[#42DDF2] shrink-0 mt-0.5" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {plan.id === 'starter' ? (
-                  <button
-                    type="button"
-                    onClick={handlePrimaryAction}
-                    className="cf-cyan-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold cursor-pointer"
-                  >
-                    {isAuthenticated ? 'Go to Workspace' : 'Start Free Preview'}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="w-full py-2.5 px-4 rounded-xl text-sm font-medium bg-[#192C42] text-[#AAB9CC] border border-slate-400/20 cursor-not-allowed"
-                  >
-                    Billing Coming Soon
-                  </button>
-                )}
-              </div>
+                  <div className="pt-3 border-t border-slate-400/15 flex items-center justify-between">
+                    <span className="text-xs text-[#AAB9CC]">{article.authorRole}</span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenBlog(article.slug)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#42DDF2] hover:underline cursor-pointer"
+                    >
+                      <span>Read article</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </article>
+              </ScrollReveal>
             ))}
           </div>
         </section>
+
+        {/* Frequently Asked Questions Accordion */}
+        <section id="faq" className="max-w-5xl mx-auto px-4 sm:px-8 py-14">
+          <ScrollReveal className="max-w-2xl mb-8">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#A18BFF] mb-2">
+              <HelpCircle className="w-4 h-4" />
+              <span>Frequently Asked Questions</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">
+              Clarity on AI Safeguards &amp; Security
+            </h2>
+          </ScrollReveal>
+
+          <ScrollReveal delay={0.08}>
+            <div className="space-y-3">
+              {FAQ_ITEMS.map((item) => {
+                const isOpen = openFaqId === item.id;
+                return (
+                  <div key={item.id} className="cf-card rounded-2xl overflow-hidden">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaqId(isOpen ? '' : item.id)}
+                      className="w-full px-6 py-4 flex items-center justify-between gap-4 text-left cursor-pointer hover:bg-[#192C42]/40 transition-colors"
+                    >
+                      <span className="text-sm sm:text-base font-semibold text-white">
+                        {item.question}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#42DDF2] shrink-0 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="px-6 pb-5 pt-1 text-sm text-[#AAB9CC] leading-relaxed border-t border-slate-400/10">
+                        {item.answer}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </ScrollReveal>
+        </section>
+
+        {/* Contact & Newsletter Section */}
+        <ContactAndNewsletterSection />
       </main>
 
-      <footer className="border-t border-slate-400/15 bg-[#101E30]/60">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#AAB9CC]">
+      <footer className="border-t border-white/10 bg-[#101E30]/60 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#AAB9CC]">
           <div className="flex items-center gap-2.5 text-white font-semibold">
             <BrandMark size={20} />
             <span>ClarityFlow</span>
             <span className="text-[#AAB9CC] font-normal">· Never assume. Always clarify.</span>
           </div>
-          <div className="flex items-center gap-6">
+
+          <div className="flex flex-wrap items-center justify-center gap-5">
             <a href="#how-it-works" className="hover:text-white transition-colors">
               How It Works
             </a>
             <a href="#features" className="hover:text-white transition-colors">
-              Features
+              Capabilities
+            </a>
+            <a href="#coordination" className="hover:text-white transition-colors">
+              Coordination
+            </a>
+            <a href="#ai-chat" className="hover:text-white transition-colors">
+              AI Chat
+            </a>
+            <a href="#case-studies" className="hover:text-white transition-colors">
+              Case Studies
+            </a>
+            <a href="#blog" className="hover:text-white transition-colors">
+              Blog
+            </a>
+            <a href="#faq" className="hover:text-white transition-colors">
+              FAQ
             </a>
             <a href="#pricing" className="hover:text-white transition-colors">
               Pricing
             </a>
+            <button
+              type="button"
+              onClick={onOpenStyleGuide}
+              className="inline-flex items-center gap-1.5 text-[#42DDF2] hover:underline cursor-pointer font-medium"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Style Guide</span>
+            </button>
           </div>
         </div>
       </footer>

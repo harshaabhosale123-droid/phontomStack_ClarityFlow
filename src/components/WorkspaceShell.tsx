@@ -6,23 +6,28 @@ import {
   Home,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   PlusCircle,
   Settings,
   ShieldAlert,
+  UserCircle2,
   Users,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { BrandMark } from './BrandMark';
 
 export type WorkspaceSection =
   | 'overview'
+  | 'profile'
   | 'projects'
   | 'clients'
   | 'new-analysis'
   | 'briefs'
   | 'scope-guard'
   | 'proposals'
+  | 'mail'
   | 'settings';
 
 interface WorkspaceShellProps {
@@ -32,6 +37,7 @@ interface WorkspaceShellProps {
   onLogout: () => Promise<void>;
   userName: string;
   userEmail: string;
+  unreadMailCount?: number;
   pageTitle: string;
   headerAction?: React.ReactNode;
   children: React.ReactNode;
@@ -43,12 +49,14 @@ const SIDEBAR_ITEMS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'profile', label: 'Freelancer Profile', icon: UserCircle2 },
   { id: 'projects', label: 'Projects', icon: FolderKanban },
   { id: 'clients', label: 'Clients', icon: Users },
   { id: 'new-analysis', label: 'New Analysis', icon: PlusCircle },
   { id: 'briefs', label: 'Project Briefs', icon: FileCheck2 },
   { id: 'scope-guard', label: 'AI Scope Guard', icon: ShieldAlert },
   { id: 'proposals', label: 'Proposals', icon: FileText },
+  { id: 'mail', label: 'Client Mail', icon: Mail },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -59,6 +67,7 @@ export function WorkspaceShell({
   onLogout,
   userName,
   userEmail,
+  unreadMailCount = 0,
   pageTitle,
   headerAction,
   children,
@@ -67,7 +76,7 @@ export function WorkspaceShell({
 
   const navContent = (
     <div className="flex flex-col h-full">
-      <div className="px-5 h-16 flex items-center justify-between border-b border-slate-400/15">
+      <div className="px-5 h-16 flex items-center justify-between border-b border-white/10">
         <button
           type="button"
           onClick={onBackHome}
@@ -98,29 +107,44 @@ export function WorkspaceShell({
                 onSelectSection(item.id);
                 setMobileMenuOpen(false);
               }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'bg-[#42DDF2]/14 text-[#42DDF2] border border-[#42DDF2]/30'
-                  : 'text-[#AAB9CC] hover:text-white hover:bg-[#192C42]'
+                  ? 'bg-[#42DDF2]/16 text-[#42DDF2] border border-[#42DDF2]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
+                  : 'text-[#AAB9CC] hover:text-white hover:bg-white/[0.06]'
               }`}
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
+              <span className="flex items-center gap-3 min-w-0">
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </span>
+              {item.id === 'mail' && unreadMailCount > 0 && (
+                <span className="font-mono-data text-[11px] font-bold text-[#42DDF2]">
+                  {unreadMailCount}
+                </span>
+              )}
             </button>
           );
         })}
       </nav>
 
-      <div className="p-4 border-t border-slate-400/15 space-y-3">
-        <div className="px-2">
+      <div className="p-4 border-t border-white/10 space-y-3">
+        <button
+          type="button"
+          onClick={() => {
+            onSelectSection('profile');
+            setMobileMenuOpen(false);
+          }}
+          className="w-full text-left px-2 py-1.5 rounded-xl hover:bg-white/[0.04] transition-colors cursor-pointer"
+        >
+          <div className="text-[10px] font-mono-data text-[#42DDF2]">FREELANCER STUDIO</div>
           <div className="text-sm font-semibold text-white truncate">{userName}</div>
           <div className="text-xs text-[#AAB9CC] truncate">{userEmail}</div>
-        </div>
+        </button>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onBackHome}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium bg-[#192C42] text-[#AAB9CC] hover:text-white border border-slate-400/15 cursor-pointer"
+            className="cf-glass-btn flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium text-[#AAB9CC] hover:text-white cursor-pointer"
           >
             <Home className="w-3.5 h-3.5" />
             <span>Home</span>
@@ -128,7 +152,7 @@ export function WorkspaceShell({
           <button
             type="button"
             onClick={() => void onLogout()}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium bg-[#192C42] text-[#AAB9CC] hover:text-rose-300 border border-slate-400/15 cursor-pointer"
+            className="cf-glass-btn flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium text-[#AAB9CC] hover:text-rose-300 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign out</span>
@@ -139,9 +163,27 @@ export function WorkspaceShell({
   );
 
   return (
-    <div className="min-h-screen bg-[#071321] text-white flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 bg-[#101E30] border-r border-slate-400/15 sticky top-0 h-screen">
+    <div className="min-h-screen bg-[#071321] text-white flex relative overflow-x-clip">
+      {/* Subtle Glass Ambient Drifts Behind Workspace */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div
+          className="cf-ambient-drift absolute -top-28 right-1/5 w-[30rem] h-[30rem] rounded-full blur-3xl opacity-35"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(66,221,242,0.16) 0%, rgba(66,221,242,0) 70%)',
+          }}
+        />
+        <div
+          className="cf-ambient-drift absolute bottom-0 left-1/4 w-[28rem] h-[28rem] rounded-full blur-3xl opacity-35"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(161,139,255,0.16) 0%, rgba(161,139,255,0) 70%)',
+          }}
+        />
+      </div>
+
+      {/* Desktop Frosted Glass Sidebar */}
+      <aside className="hidden lg:block w-64 shrink-0 bg-[#101E30]/78 backdrop-blur-xl border-r border-white/10 sticky top-0 h-screen z-20">
         {navContent}
       </aside>
 
@@ -152,28 +194,36 @@ export function WorkspaceShell({
             className="fixed inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-[#101E30] border-r border-slate-400/20 h-full z-10">
+          <aside className="relative w-72 max-w-[85vw] bg-[#101E30]/92 backdrop-blur-xl border-r border-white/15 h-full z-10">
             {navContent}
           </aside>
         </div>
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 h-16 bg-[#101E30]/95 backdrop-blur-md border-b border-slate-400/15 px-4 sm:px-8 flex items-center justify-between gap-4">
+      <div className="flex-1 min-w-0 flex flex-col relative z-10">
+        <header className="sticky top-0 z-20 h-16 cf-glass-header px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-[#AAB9CC] hover:text-white hover:bg-[#192C42]"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-[#AAB9CC] hover:text-white hover:bg-white/[0.06]"
               aria-label="Open navigation menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-base sm:text-lg font-semibold text-white truncate">{pageTitle}</h1>
+            <motion.h1
+              key={pageTitle}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22 }}
+              className="text-base sm:text-lg font-semibold text-white truncate"
+            >
+              {pageTitle}
+            </motion.h1>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">{headerAction}</div>
+          <div className="flex items-center gap-2.5 shrink-0">{headerAction}</div>
         </header>
 
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">{children}</main>

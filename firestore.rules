@@ -40,13 +40,28 @@ service cloud.firestore {
     // 3. Entity Validation Blueprints
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'fullName', 'email', 'accountType', 'plan', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'fullName', 'email', 'profileImage', 'accountType', 'plan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'profileImage', 'accountType',
+          'portalRole', 'headline', 'bio', 'specialty', 'skills',
+          'location', 'hourlyRate', 'portfolioUrl', 'availability', 'companyName',
+          'plan', 'createdAt', 'updatedAt'
+        ])
         && data.uid == userId
         && data.uid == request.auth.uid
         && isBoundedString(data.fullName, 1, 120)
         && isBoundedString(data.email, 3, 200)
         && (!('profileImage' in data) || isBoundedString(data.profileImage, 0, 500))
         && data.accountType in ['freelancer', 'agency', 'consultant']
+        && (!('portalRole' in data) || data.portalRole in ['freelancer', 'client'])
+        && (!('headline' in data) || isBoundedString(data.headline, 0, 160))
+        && (!('bio' in data) || isBoundedString(data.bio, 0, 2000))
+        && (!('specialty' in data) || isBoundedString(data.specialty, 0, 120))
+        && (!('skills' in data) || (data.skills is list && data.skills.size() <= 20 && (data.skills.size() == 0 || data.skills[0] is string)))
+        && (!('location' in data) || isBoundedString(data.location, 0, 120))
+        && (!('hourlyRate' in data) || isBoundedString(data.hourlyRate, 0, 60))
+        && (!('portfolioUrl' in data) || isBoundedString(data.portfolioUrl, 0, 500))
+        && (!('availability' in data) || data.availability in ['available', 'limited', 'booked'])
+        && (!('companyName' in data) || isBoundedString(data.companyName, 0, 120))
         && data.plan in ['starter', 'professional', 'agency']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -67,7 +82,7 @@ service cloud.firestore {
 
     function isValidProject(data, projectId) {
       return data.keys().hasAll(['projectId', 'ownerUid', 'projectName', 'clientName', 'projectDescription', 'projectStatus', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['projectId', 'ownerUid', 'projectName', 'clientId', 'clientName', 'clientEmail', 'projectDescription', 'projectStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['projectId', 'ownerUid', 'projectName', 'clientId', 'clientName', 'clientEmail', 'projectDescription', 'projectStatus', 'latestScopeVersionNumber', 'activeScopeVersionId', 'createdAt', 'updatedAt'])
         && data.projectId == projectId
         && data.ownerUid == request.auth.uid
         && isBoundedString(data.projectName, 1, 160)
@@ -76,6 +91,8 @@ service cloud.firestore {
         && (!('clientEmail' in data) || isBoundedString(data.clientEmail, 0, 200))
         && isBoundedString(data.projectDescription, 0, 15000)
         && data.projectStatus in ['draft', 'analyzing', 'clarifying', 'approved', 'archived']
+        && (!('latestScopeVersionNumber' in data) || (data.latestScopeVersionNumber is int && data.latestScopeVersionNumber >= 0 && data.latestScopeVersionNumber <= 10000))
+        && (!('activeScopeVersionId' in data) || isBoundedString(data.activeScopeVersionId, 0, 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -89,7 +106,7 @@ service cloud.firestore {
         && isBoundedString(data.originalClientRequest, 1, 35000)
         && data.structuredAnalysis is map
         && data.structuredAnalysis.keys().hasAll(['projectOverview', 'requirements', 'contradictions', 'clarificationQuestions', 'requestedDeliverables'])
-        && data.structuredAnalysis.keys().hasOnly(['projectOverview', 'clientObjectives', 'requirements', 'missingInformation', 'contradictions', 'requestedDeliverables', 'knownConstraints', 'unresolvedDecisions', 'clarificationQuestions', 'promptInjectionGuard', 'analyzedAt'])
+        && data.structuredAnalysis.keys().hasOnly(['projectOverview', 'clientObjectives', 'requirements', 'missingInformation', 'contradictions', 'requestedDeliverables', 'knownConstraints', 'unresolvedDecisions', 'clarificationQuestions', 'inputBoundary', 'promptInjectionGuard', 'analyzedAt'])
         && (!('internalNotes' in data) || isBoundedString(data.internalNotes, 0, 10000))
         && data.resolvedQuestionIds is list
         && data.resolvedQuestionIds.size() <= 100
@@ -178,6 +195,61 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSharedBrief(data, shareId) {
+      return data.keys().hasAll(['shareId', 'freelancerUid', 'freelancerName', 'projectId', 'projectName', 'clientName', 'clientEmail', 'overviewSummary', 'confirmedScope', 'deliverables', 'clarificationQuestions', 'clientAnswers', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['shareId', 'freelancerUid', 'freelancerName', 'freelancerHeadline', 'freelancerSpecialty', 'projectId', 'projectName', 'clientName', 'clientEmail', 'overviewSummary', 'confirmedScope', 'deliverables', 'clarificationQuestions', 'clientAnswers', 'clientFeedback', 'proposalSummary', 'status', 'createdAt', 'updatedAt'])
+        && data.shareId == shareId
+        && isValidId(data.freelancerUid)
+        && isBoundedString(data.freelancerName, 1, 120)
+        && (!('freelancerHeadline' in data) || isBoundedString(data.freelancerHeadline, 0, 160))
+        && (!('freelancerSpecialty' in data) || isBoundedString(data.freelancerSpecialty, 0, 120))
+        && isValidId(data.projectId)
+        && isBoundedString(data.projectName, 1, 160)
+        && isBoundedString(data.clientName, 1, 120)
+        && isBoundedString(data.clientEmail, 3, 200)
+        && isBoundedString(data.overviewSummary, 0, 8000)
+        && data.confirmedScope is list && data.confirmedScope.size() <= 100
+        && (data.confirmedScope.size() == 0 || data.confirmedScope[0] is string)
+        && data.deliverables is list && data.deliverables.size() <= 100
+        && (data.deliverables.size() == 0 || data.deliverables[0] is string)
+        && data.clarificationQuestions is list && data.clarificationQuestions.size() <= 40
+        && (data.clarificationQuestions.size() == 0 || data.clarificationQuestions[0] is map)
+        && data.clientAnswers is map && data.clientAnswers.size() <= 50
+        && (!('clientFeedback' in data) || isBoundedString(data.clientFeedback, 0, 4000))
+        && (!('proposalSummary' in data) || data.proposalSummary is map)
+        && data.status in ['sent', 'clarified', 'approved', 'change_requested']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMailDispatch(data, mailId) {
+      return data.keys().hasAll(['mailId', 'freelancerUid', 'projectId', 'senderUid', 'senderName', 'senderRole', 'recipientEmail', 'recipientName', 'clientEmail', 'subject', 'body', 'category', 'deliveryChannel', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['mailId', 'freelancerUid', 'projectId', 'shareId', 'senderUid', 'senderName', 'senderRole', 'recipientEmail', 'recipientName', 'clientEmail', 'subject', 'body', 'category', 'deliveryChannel', 'status', 'createdAt', 'updatedAt'])
+        && data.mailId == mailId
+        && isValidId(data.freelancerUid)
+        && isValidId(data.projectId)
+        && (!('shareId' in data) || isBoundedString(data.shareId, 0, 128))
+        && isValidId(data.senderUid)
+        && isBoundedString(data.senderName, 1, 120)
+        && data.senderRole in ['freelancer', 'client']
+        && isBoundedString(data.recipientEmail, 3, 200)
+        && isBoundedString(data.recipientName, 1, 120)
+        && isBoundedString(data.clientEmail, 3, 200)
+        && isBoundedString(data.subject, 1, 200)
+        && isBoundedString(data.body, 1, 8000)
+        && data.category in ['clarification', 'proposal', 'scope_notice', 'client_reply', 'general']
+        && data.deliveryChannel in ['portal_and_mailto', 'resend_api']
+        && data.status in ['sent', 'read']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isMatchedVerifiedClient(clientEmail) {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && clientEmail == request.auth.token.email.lower();
+    }
+
     // 4. Collection Rules
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -197,7 +269,11 @@ service cloud.firestore {
         && incoming().plan == existing().plan
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'profileImage', 'accountType', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'profileImage', 'accountType', 'portalRole',
+          'headline', 'bio', 'specialty', 'skills', 'location',
+          'hourlyRate', 'portfolioUrl', 'availability', 'companyName', 'updatedAt'
+        ]);
       allow delete: if false;
     }
 
@@ -237,7 +313,13 @@ service cloud.firestore {
         && incoming().projectId == existing().projectId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'clientId', 'clientName', 'clientEmail', 'projectDescription', 'projectStatus', 'updatedAt']);
+        && (
+          !('latestScopeVersionNumber' in incoming())
+          || (!('latestScopeVersionNumber' in existing()) && incoming().latestScopeVersionNumber >= 1)
+          || incoming().latestScopeVersionNumber == existing().latestScopeVersionNumber
+          || incoming().latestScopeVersionNumber == existing().latestScopeVersionNumber + 1
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'clientId', 'clientName', 'clientEmail', 'projectDescription', 'projectStatus', 'latestScopeVersionNumber', 'activeScopeVersionId', 'updatedAt']);
       allow delete: if isVerifiedUser() && isValidId(projectId) && existing().ownerUid == request.auth.uid;
     }
 
@@ -365,6 +447,103 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'updatedAt']);
       allow delete: if isVerifiedUser() && isValidId(linkId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /sharedClientBriefs/{shareId} {
+      allow get: if isVerifiedUser() && isValidId(shareId) && (
+        existing().freelancerUid == request.auth.uid
+        || isMatchedVerifiedClient(existing().clientEmail)
+      );
+      allow list: if isVerifiedUser() && (
+        existing().freelancerUid == request.auth.uid
+        || isMatchedVerifiedClient(existing().clientEmail)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidSharedBrief(incoming(), shareId)
+        && incoming().freelancerUid == request.auth.uid
+        && ownsParentProject(incoming().projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidSharedBrief(incoming(), shareId)
+        && incoming().shareId == existing().shareId
+        && incoming().freelancerUid == existing().freelancerUid
+        && incoming().projectId == existing().projectId
+        && incoming().clientEmail == existing().clientEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().freelancerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'freelancerName', 'freelancerHeadline', 'freelancerSpecialty',
+              'projectName', 'clientName', 'overviewSummary', 'confirmedScope',
+              'deliverables', 'clarificationQuestions', 'proposalSummary', 'status', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isMatchedVerifiedClient(existing().clientEmail)
+            && incoming().status in ['clarified', 'approved', 'change_requested']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'clientAnswers', 'clientFeedback', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(shareId) && existing().freelancerUid == request.auth.uid;
+    }
+
+    match /mailDispatches/{mailId} {
+      allow get: if isVerifiedUser() && isValidId(mailId) && (
+        existing().freelancerUid == request.auth.uid
+        || isMatchedVerifiedClient(existing().clientEmail)
+      );
+      allow list: if isVerifiedUser() && (
+        existing().freelancerUid == request.auth.uid
+        || isMatchedVerifiedClient(existing().clientEmail)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(mailId)
+        && isValidMailDispatch(incoming(), mailId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().status == 'sent'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().senderRole == 'freelancer'
+            && incoming().freelancerUid == request.auth.uid
+            && ownsParentProject(incoming().projectId)
+          )
+          ||
+          (
+            incoming().senderRole == 'client'
+            && isMatchedVerifiedClient(incoming().clientEmail)
+            && isValidId(incoming().shareId)
+            && exists(/databases/$(database)/documents/sharedClientBriefs/$(incoming().shareId))
+            && get(/databases/$(database)/documents/sharedClientBriefs/$(incoming().shareId)).data.clientEmail == request.auth.token.email.lower()
+            && get(/databases/$(database)/documents/sharedClientBriefs/$(incoming().shareId)).data.freelancerUid == incoming().freelancerUid
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(mailId)
+        && isValidMailDispatch(incoming(), mailId)
+        && (
+          existing().freelancerUid == request.auth.uid
+          || isMatchedVerifiedClient(existing().clientEmail)
+        )
+        && incoming().mailId == existing().mailId
+        && incoming().freelancerUid == existing().freelancerUid
+        && incoming().projectId == existing().projectId
+        && incoming().senderUid == existing().senderUid
+        && incoming().clientEmail == existing().clientEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status == 'read'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(mailId) && existing().freelancerUid == request.auth.uid;
     }
   }
 }

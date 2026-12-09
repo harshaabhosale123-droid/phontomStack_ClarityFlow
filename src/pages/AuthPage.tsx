@@ -1,11 +1,28 @@
 import React, { useState } from 'react';
-import { ArrowLeft, KeyRound, Loader2, Mail, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  Briefcase,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  Mail,
+  ShieldCheck,
+  UserCheck,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { BrandMark } from '../components/BrandMark';
 import { useAuth } from '../context/AuthContext';
+import type { PortalRole } from '../shared/types';
 
 type AuthMode = 'login' | 'register' | 'reset';
 
-export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
+export function AuthPage({
+  onBackToLanding,
+  initialRole = 'freelancer',
+}: {
+  onBackToLanding: () => void;
+  initialRole?: PortalRole;
+}) {
   const {
     firebaseUser,
     emailVerified,
@@ -20,6 +37,7 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
     clearAuthError,
   } = useAuth();
 
+  const [portalRole, setPortalRole] = useState<PortalRole>(initialRole);
   const [mode, setMode] = useState<AuthMode>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -32,7 +50,7 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
     setInfoMessage(null);
     clearAuthError();
     try {
-      await loginWithGoogle();
+      await loginWithGoogle(portalRole);
     } catch {
       // Error surfaced via authError
     } finally {
@@ -48,13 +66,15 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
 
     try {
       if (mode === 'login') {
-        await loginWithEmail(email, password);
+        await loginWithEmail(email, password, portalRole);
       } else if (mode === 'register') {
-        await registerWithEmail(fullName, email, password);
+        await registerWithEmail(fullName, email, password, portalRole);
         setInfoMessage('Account created. A verification email has been sent to your inbox.');
       } else {
         await requestPasswordReset(email);
-        setInfoMessage('Password reset instructions have been sent if an account exists for that email.');
+        setInfoMessage(
+          'Password reset instructions have been sent if an account exists for that email.',
+        );
       }
     } catch {
       // Handled via authError
@@ -67,15 +87,21 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
   if (firebaseUser && !emailVerified) {
     return (
       <div className="min-h-screen bg-[#071321] text-white flex items-center justify-center p-4">
-        <div className="cf-card max-w-md w-full rounded-2xl p-7 space-y-5">
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.4 }}
+          className="cf-card cf-gloss-sheen max-w-md w-full rounded-2xl p-7 space-y-5"
+        >
           <div className="flex items-center gap-3">
             <BrandMark size={28} />
             <h1 className="text-xl font-bold">Verify your email</h1>
           </div>
 
           <p className="text-sm text-[#AAB9CC] leading-relaxed">
-            Your ClarityFlow account (<span className="text-white">{firebaseUser.email}</span>) must
-            have a verified email address before writing private project records to Firestore.
+            Your ClarityFlow {portalRole === 'client' ? 'Client Portal' : 'Freelancer'} account (
+            <span className="text-white">{firebaseUser.email}</span>) must have a verified email
+            address before accessing Firestore records.
           </p>
 
           {infoMessage && (
@@ -97,14 +123,20 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
                 setSubmitting(true);
                 const verified = await refreshVerificationStatus();
                 if (!verified) {
-                  setInfoMessage('Email is still unverified. Click the link in your inbox, then check again.');
+                  setInfoMessage(
+                    'Email is still unverified. Click the link in your inbox, then check again.',
+                  );
                 }
                 setSubmitting(false);
               }}
               disabled={submitting}
               className="cf-cyan-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="w-4 h-4" />
+              )}
               <span>I&apos;ve Verified — Continue</span>
             </button>
 
@@ -122,7 +154,7 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
                 }
               }}
               disabled={submitting}
-              className="w-full py-2.5 px-4 rounded-xl text-sm font-medium bg-[#192C42] border border-slate-400/20 hover:border-[#42DDF2]/40 transition-colors cursor-pointer"
+              className="cf-glass-btn w-full py-2.5 px-4 rounded-xl text-sm font-medium text-white cursor-pointer"
             >
               Resend Verification Email
             </button>
@@ -135,14 +167,38 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
               Sign out and use another account
             </button>
           </div>
-        </div>
+        </motion.div>
       </div>
     );
   }
 
+  const isClient = portalRole === 'client';
+
   return (
-    <div className="min-h-screen bg-[#071321] text-white flex flex-col justify-center items-center p-4 sm:p-6">
-      <div className="w-full max-w-md space-y-5">
+    <div className="min-h-screen bg-[#071321] text-white flex flex-col justify-center items-center p-4 sm:p-6 relative overflow-hidden">
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div
+          className="cf-ambient-drift absolute -top-24 left-1/4 w-[28rem] h-[28rem] rounded-full blur-3xl opacity-50"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(66,221,242,0.18) 0%, rgba(66,221,242,0) 70%)',
+          }}
+        />
+        <div
+          className="cf-ambient-drift absolute bottom-0 right-1/4 w-[28rem] h-[28rem] rounded-full blur-3xl opacity-45"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(161,139,255,0.18) 0%, rgba(161,139,255,0) 70%)',
+          }}
+        />
+      </div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full max-w-lg space-y-5 relative z-10"
+      >
         <button
           type="button"
           onClick={onBackToLanding}
@@ -152,22 +208,128 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
           Back to ClarityFlow Home
         </button>
 
-        <div className="cf-card rounded-2xl p-7 space-y-6">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2.5">
-              <BrandMark size={28} />
-              <span className="text-lg font-bold tracking-tight">ClarityFlow</span>
+        <div className="cf-card cf-gloss-sheen rounded-2xl p-6 sm:p-7 space-y-6">
+          {/* Brand + Portal Role Switcher */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <BrandMark size={28} />
+                <span className="text-lg font-bold tracking-tight">ClarityFlow</span>
+              </div>
+              <span className="text-[11px] font-mono-data text-[#42DDF2]">
+                {isClient ? 'CLIENT PORTAL' : 'FREELANCER WORKSPACE'}
+              </span>
             </div>
-            <h1 className="text-2xl font-bold text-white">
-              {mode === 'login' && 'Sign in to your workspace'}
-              {mode === 'register' && 'Create your ClarityFlow account'}
-              {mode === 'reset' && 'Reset your password'}
-            </h1>
-            <p className="text-sm text-[#AAB9CC]">
-              {mode === 'login' && 'Access your briefs, scope baselines, and client proposals.'}
-              {mode === 'register' && 'Start turning raw client requests into clear, verified briefs.'}
-              {mode === 'reset' && 'Enter your account email to receive a password reset link.'}
-            </p>
+
+            {/* Distinct Freelancer vs Client Login Selector */}
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#071321]/70 border border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  clearAuthError();
+                  setInfoMessage(null);
+                  setPortalRole('freelancer');
+                }}
+                className={`relative flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  !isClient
+                    ? 'bg-[#42DDF2]/18 text-[#42DDF2] border border-[#42DDF2]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
+                    : 'text-[#AAB9CC] hover:text-white'
+                }`}
+              >
+                <Briefcase className="w-3.5 h-3.5" />
+                <span>Freelancer Login</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  clearAuthError();
+                  setInfoMessage(null);
+                  setPortalRole('client');
+                }}
+                className={`relative flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  isClient
+                    ? 'bg-[#A18BFF]/20 text-[#A18BFF] border border-[#A18BFF]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
+                    : 'text-[#AAB9CC] hover:text-white'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Client Login</span>
+              </button>
+            </div>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${portalRole}-${mode}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                className="space-y-1.5"
+              >
+                <h1 className="text-2xl font-bold text-white">
+                  {mode === 'reset'
+                    ? 'Reset your password'
+                    : isClient
+                      ? mode === 'register'
+                        ? 'Create Client Portal account'
+                        : 'Sign in to Client Portal'
+                      : mode === 'register'
+                        ? 'Create Freelancer account'
+                        : 'Sign in to Freelancer Studio'}
+                </h1>
+                <p className="text-xs sm:text-sm text-[#AAB9CC] leading-relaxed">
+                  {mode === 'reset'
+                    ? 'Enter your account email to receive a password reset link.'
+                    : isClient
+                      ? 'Review shared project briefs, answer clarification questions, approve scope baselines, and message your freelancer.'
+                      : 'Manage your freelancer profile, analyze client briefs, protect scope baselines, and dispatch client mail.'}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+
+            {/* Role difference preview strip */}
+            <div className="cf-card-secondary rounded-xl px-3.5 py-2.5 grid grid-cols-2 gap-2 text-[11px] text-[#AAB9CC]">
+              {isClient ? (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#A18BFF] shrink-0" />
+                    <span>Shared Brief Review</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#A18BFF] shrink-0" />
+                    <span>Clarification Answers</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#A18BFF] shrink-0" />
+                    <span>Direct Freelancer Mail</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#A18BFF] shrink-0" />
+                    <span>AI Brief Helper</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#42DDF2] shrink-0" />
+                    <span>Freelancer Profile</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#42DDF2] shrink-0" />
+                    <span>Evidence Brief Analysis</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#42DDF2] shrink-0" />
+                    <span>AI Scope Guard</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#42DDF2] shrink-0" />
+                    <span>Client Mail Dispatch</span>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           {mode !== 'reset' && (
@@ -196,7 +358,9 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
                     d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
                   />
                 </svg>
-                <span>Continue with Google</span>
+                <span>
+                  Continue with Google as {isClient ? 'Client' : 'Freelancer'}
+                </span>
               </button>
 
               <div className="relative flex items-center py-1">
@@ -223,7 +387,7 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
             {mode === 'register' && (
               <div>
                 <label htmlFor="auth-fullname" className="block text-xs font-medium text-[#AAB9CC] mb-1.5">
-                  Full Name
+                  {isClient ? 'Your Name / Stakeholder Name' : 'Full Name'}
                 </label>
                 <input
                   id="auth-fullname"
@@ -232,15 +396,15 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
                   maxLength={120}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Alex Rivera"
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#42DDF2]"
+                  placeholder={isClient ? 'Maya Lin' : 'Alex Rivera'}
+                  className="cf-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400"
                 />
               </div>
             )}
 
             <div>
               <label htmlFor="auth-email" className="block text-xs font-medium text-[#AAB9CC] mb-1.5">
-                Email Address
+                Email Address {isClient ? '(use the email your brief was shared with)' : ''}
               </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-[#AAB9CC] absolute left-3.5 top-3" />
@@ -250,8 +414,8 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@studio.com"
-                  className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#42DDF2]"
+                  placeholder={isClient ? 'client@company.com' : 'you@studio.com'}
+                  className="cf-glass-input w-full rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-400"
                 />
               </div>
             </div>
@@ -271,7 +435,7 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Minimum 6 characters"
-                    className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#42DDF2]"
+                    className="cf-glass-input w-full rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-400"
                   />
                 </div>
               </div>
@@ -284,8 +448,8 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
-                {mode === 'login' && 'Sign In'}
-                {mode === 'register' && 'Create Account'}
+                {mode === 'login' && `Sign In as ${isClient ? 'Client' : 'Freelancer'}`}
+                {mode === 'register' && `Create ${isClient ? 'Client' : 'Freelancer'} Account`}
                 {mode === 'reset' && 'Send Reset Link'}
               </span>
             </button>
@@ -348,7 +512,7 @@ export function AuthPage({ onBackToLanding }: { onBackToLanding: () => void }) {
             )}
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

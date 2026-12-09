@@ -5,8 +5,10 @@ import {
   FileCheck2,
   Loader2,
   Lock,
+  Mail,
   Save,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
 import {
   approveNewScopeVersion,
@@ -30,6 +32,7 @@ interface ProjectBriefsViewProps {
   scopeVersions: ScopeVersionRecord[];
   initialProjectId?: string | null;
   onRefresh: () => Promise<void>;
+  onOpenMail?: (projectId: string) => void;
 }
 
 export function ProjectBriefsView({
@@ -39,6 +42,7 @@ export function ProjectBriefsView({
   scopeVersions,
   initialProjectId,
   onRefresh,
+  onOpenMail,
 }: ProjectBriefsViewProps) {
   const [selectedProjectId, setSelectedProjectId] = useState(
     initialProjectId || projects[0]?.projectId || '',
@@ -46,8 +50,12 @@ export function ProjectBriefsView({
   const [selectedAnalysisId, setSelectedAnalysisId] = useState('');
 
   React.useEffect(() => {
-    if (initialProjectId) setSelectedProjectId(initialProjectId);
-  }, [initialProjectId]);
+    if (initialProjectId) {
+      setSelectedProjectId(initialProjectId);
+    } else if (!selectedProjectId && projects.length > 0) {
+      setSelectedProjectId(projects[0].projectId);
+    }
+  }, [initialProjectId, projects, selectedProjectId]);
 
   const projectAnalyses = useMemo(
     () => analyses.filter((a) => a.projectId === selectedProjectId),
@@ -149,6 +157,7 @@ export function ProjectBriefsView({
         approvedScope: chosenItems,
         notes: scopeNotes,
         existingApprovedVersions: projectScopeVersions,
+        expectedVersionNumber: projectScopeVersions[0]?.versionNumber ?? 0,
       });
       setScopeNotes('');
       await onRefresh();
@@ -190,7 +199,7 @@ export function ProjectBriefsView({
               setSelectedProjectId(e.target.value);
               setSelectedAnalysisId('');
             }}
-            className="rounded-xl bg-[#15263B] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+            className="cf-glass-input rounded-xl px-3.5 py-2 text-sm text-white"
           >
             {projects.length === 0 && <option value="">No projects yet</option>}
             {projects.map((p) => (
@@ -204,7 +213,7 @@ export function ProjectBriefsView({
             <select
               value={activeAnalysis?.analysisId || ''}
               onChange={(e) => setSelectedAnalysisId(e.target.value)}
-              className="rounded-xl bg-[#15263B] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+              className="cf-glass-input rounded-xl px-3.5 py-2 text-sm text-white"
             >
               {projectAnalyses.map((a, idx) => (
                 <option key={a.analysisId} value={a.analysisId}>
@@ -237,9 +246,14 @@ export function ProjectBriefsView({
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-6"
+        >
           {/* Action Bar */}
-          <div className="cf-card rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="cf-card cf-gloss-sheen rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <label className="inline-flex items-center gap-2 text-xs text-[#AAB9CC] cursor-pointer">
               <input
                 type="checkbox"
@@ -251,6 +265,17 @@ export function ProjectBriefsView({
             </label>
 
             <div className="flex flex-wrap items-center gap-3">
+              {onOpenMail && (
+                <button
+                  type="button"
+                  onClick={() => onOpenMail(activeProject.projectId)}
+                  className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5 text-[#A18BFF]" />
+                  <span>Mail Client</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() =>
@@ -266,7 +291,7 @@ export function ProjectBriefsView({
                     includeInternalNotes: includeNotesInPdf,
                   })
                 }
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#192C42] border border-slate-400/20 hover:border-[#42DDF2]/40 text-white cursor-pointer"
+                className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-[#42DDF2]" />
                 <span>Export Brief PDF</span>
@@ -301,7 +326,7 @@ export function ProjectBriefsView({
                   },
                 })
               }
-              className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-4 py-3 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+              className="cf-glass-input w-full rounded-xl px-4 py-3 text-sm text-white"
             />
             {draftAnalysis.projectOverview.supportingEvidence && (
               <p className="text-xs text-[#AAB9CC] italic">
@@ -365,7 +390,7 @@ export function ProjectBriefsView({
                       nextReqs[index] = { ...req, description: e.target.value };
                       setDraftAnalysis({ ...draftAnalysis, requirements: nextReqs });
                     }}
-                    className="w-full rounded-lg bg-[#071321]/60 border border-slate-400/20 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                    className="cf-glass-input w-full rounded-lg px-3 py-2 text-sm text-white"
                   />
 
                   {req.evidenceQuotation && (
@@ -389,7 +414,7 @@ export function ProjectBriefsView({
                 onChange={(e) => setScopeNotes(e.target.value)}
                 maxLength={3000}
                 placeholder="Optional baseline approval note (e.g. Confirmed with client on discovery call)"
-                className="w-full rounded-lg bg-[#192C42] border border-slate-400/20 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-lg px-3 py-2 text-xs text-white"
               />
               <button
                 type="button"
@@ -464,11 +489,11 @@ export function ProjectBriefsView({
                 value={internalNotes}
                 onChange={(e) => setInternalNotes(e.target.value)}
                 placeholder="Risk notes, technical unknowns, margin buffers, or follow-up reminders..."
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-4 py-3 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-4 py-3 text-sm text-white"
               />
             </div>
           </div>
-        </div>
+        </motion.div>
       )}
     </div>
   );

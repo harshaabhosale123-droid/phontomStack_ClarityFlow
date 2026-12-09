@@ -26,6 +26,10 @@ export const CONDITIONAL_PHRASES = [
   'tentatively',
   'depending on budget',
   'depending on timeline',
+  'might include',
+  'ideally',
+  'stretch goal',
+  'pending budget',
 ] as const;
 
 /**
@@ -70,18 +74,35 @@ function verifyEvidenceTextItem(
   };
 }
 
+function assertUniqueIds(items: ReadonlyArray<{ id: string }>, label: string): void {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const key = item.id.trim().toLowerCase();
+    if (!key || seen.has(key)) {
+      throw new Error(`Duplicate or empty ID "${item.id}" detected in ${label}.`);
+    }
+    seen.add(key);
+  }
+}
+
 /**
  * Enforces ClarityFlow's core verification invariants on raw AI analysis output:
- * 1. Exact quotation match check against original client text.
- * 2. Unsupported CONFIRMED requirements are downgraded to UNCLEAR.
- * 3. Conditional requirements can NEVER be marked CONFIRMED.
- * 4. Both sides of every contradiction are verified independently.
- * 5. Unverified or conditional deliverables cannot remain CONFIRMED.
+ * 1. Unique IDs across requirements, contradictions, deliverables, and questions.
+ * 2. Exact quotation match check against original client text.
+ * 3. Unsupported CONFIRMED requirements are downgraded to UNCLEAR.
+ * 4. Conditional requirements can NEVER be marked CONFIRMED.
+ * 5. Both sides of every contradiction are verified independently.
+ * 6. Unverified or conditional deliverables cannot remain CONFIRMED.
  */
 export function sanitizeAndVerifyAnalysis(
   originalRequest: string,
   raw: RawAnalysisOutput,
 ): StructuredAnalysis {
+  assertUniqueIds(raw.requirements, 'requirements');
+  assertUniqueIds(raw.contradictions, 'contradictions');
+  assertUniqueIds(raw.requestedDeliverables, 'requestedDeliverables');
+  assertUniqueIds(raw.clarificationQuestions, 'clarificationQuestions');
+
   const overviewVerified = verifyExactQuotation(
     originalRequest,
     raw.projectOverview.supportingEvidence,
@@ -151,14 +172,16 @@ export function sanitizeAndVerifyAnalysis(
   const requestedDeliverables: DeliverableItem[] = raw.requestedDeliverables.map((deliv) => {
     const evidenceVerified = verifyExactQuotation(originalRequest, deliv.supportingEvidence);
     const condCheck = detectConditionalLanguage(
-      `${deliv.supportingEvidence} ${deliv.description}`,
+      `${deliv.name} ${deliv.description} ${deliv.supportingEvidence}`,
     );
     let status = deliv.status;
 
-    if (condCheck.isConditional && status === 'CONFIRMED') {
+    if (!evidenceVerified) {
+      if (status === 'CONFIRMED' || status === 'CONDITIONAL') {
+        status = 'UNCLEAR';
+      }
+    } else if (condCheck.isConditional && status === 'CONFIRMED') {
       status = 'CONDITIONAL';
-    } else if (!evidenceVerified && status === 'CONFIRMED') {
-      status = 'UNCLEAR';
     }
 
     return {
@@ -189,9 +212,10 @@ export function sanitizeAndVerifyAnalysis(
     ),
     unresolvedDecisions: raw.unresolvedDecisions,
     clarificationQuestions: raw.clarificationQuestions,
-    promptInjectionGuard: {
-      untrustedInputIsolated: true,
-      embeddedInstructionsIgnored: true,
+    inputBoundary: {
+      serializedAsJson: true,
+      systemInstructionsSeparated: true,
+      promptInjectionGuaranteedBlocked: false,
     },
     analyzedAt: new Date().toISOString(),
   };
@@ -199,20 +223,23 @@ export function sanitizeAndVerifyAnalysis(
 
 /**
  * Enforces Scope Guard safety invariants:
+ * - Rejects duplicate change IDs.
  * - Verifies each newRequestQuotation against the new client request.
- * - Never marks an unverified quotation as IN_SCOPE.
+ * - Downgrades ANY unverified quotation classification to UNCLEAR.
  * - Never auto-approves changes or modifies the baseline.
  */
 export function sanitizeAndVerifyScopeGuard(
   newClientRequest: string,
   raw: RawScopeGuardOutput,
 ): ScopeGuardEvaluation {
+  assertUniqueIds(raw.detectedChanges, 'detectedChanges');
+
   const detectedChanges: DetectedScopeChange[] = raw.detectedChanges.map((change) => {
     const quoteVerified = verifyExactQuotation(newClientRequest, change.newRequestQuotation);
     let classification = change.classification;
     let reason = change.reason;
 
-    if (!quoteVerified && classification === 'IN_SCOPE') {
+    if (!quoteVerified && classification !== 'UNCLEAR') {
       classification = 'UNCLEAR';
       reason = `${reason} [Safeguard downgrade: new request quotation could not be verified verbatim.]`;
     }

@@ -1,13 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Loader2, Save, Server } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  CheckCircle2,
+  Loader2,
+  Save,
+  Server,
+  UserCircle2,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
 import { SAAS_PLANS } from '../../shared/plans';
 import type { AccountType } from '../../shared/types';
 import { StatusTag } from '../../components/StatusTag';
 
-export function SettingsView() {
-  const { profile, firebaseUser, saveProfileSettings, logout } = useAuth();
+export function SettingsView({ onOpenProfile }: { onOpenProfile?: () => void }) {
+  const { profile, firebaseUser, saveProfileSettings, switchPortalRole, logout } = useAuth();
 
   const [fullName, setFullName] = useState(profile?.fullName || firebaseUser?.displayName || '');
   const [accountType, setAccountType] = useState<AccountType>(profile?.accountType || 'freelancer');
@@ -48,8 +55,12 @@ export function SettingsView() {
     setMessage(null);
     setError(null);
     try {
-      await saveProfileSettings({ fullName, accountType, profileImage });
-      setMessage('Profile settings saved to Firestore.');
+      await saveProfileSettings({
+        fullName,
+        accountType,
+        profileImage: profileImage.trim(),
+      });
+      setMessage('Account settings saved to Firestore.');
     } catch (err) {
       setError(formatFriendlyFirestoreError(err));
     } finally {
@@ -59,12 +70,35 @@ export function SettingsView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-white">Account Settings &amp; Plans</h2>
-        <p className="text-sm text-[#AAB9CC]">
-          Manage your freelancer profile, inspect server AI readiness, and view configurable SaaS
-          plans.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-white">Account Settings &amp; Plans</h2>
+          <p className="text-sm text-[#AAB9CC]">
+            Manage your account settings, switch portal view, inspect server AI readiness, and view
+            SaaS plans.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+            >
+              <UserCircle2 className="w-3.5 h-3.5 text-[#42DDF2]" />
+              <span>Edit Freelancer Profile</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void switchPortalRole('client')}
+            className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#A18BFF] cursor-pointer"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" />
+            <span>Switch to Client Portal</span>
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -80,7 +114,7 @@ export function SettingsView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <form onSubmit={handleSave} className="lg:col-span-7 cf-card rounded-2xl p-6 space-y-4">
-          <h3 className="text-base font-semibold text-white">Profile Information</h3>
+          <h3 className="text-base font-semibold text-white">Core Account Information</h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -91,7 +125,7 @@ export function SettingsView() {
                 maxLength={120}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               />
             </div>
 
@@ -100,7 +134,7 @@ export function SettingsView() {
               <select
                 value={accountType}
                 onChange={(e) => setAccountType(e.target.value as AccountType)}
-                className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+                className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
               >
                 <option value="freelancer">Freelancer</option>
                 <option value="consultant">Independent Consultant</option>
@@ -115,19 +149,19 @@ export function SettingsView() {
               type="email"
               disabled
               value={firebaseUser?.email || ''}
-              className="w-full rounded-xl bg-[#071321]/60 border border-slate-400/15 px-3.5 py-2 text-sm text-[#AAB9CC]"
+              className="w-full rounded-xl bg-[#071321]/60 border border-white/10 px-3.5 py-2 text-sm text-[#AAB9CC]"
             />
           </div>
 
           <div>
             <label className="block text-xs text-[#AAB9CC] mb-1">Avatar URL (optional)</label>
             <input
-              type="url"
+              type="text"
               maxLength={500}
               value={profileImage}
               onChange={(e) => setProfileImage(e.target.value)}
               placeholder="https://..."
-              className="w-full rounded-xl bg-[#192C42] border border-slate-400/20 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#42DDF2]"
+              className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
             />
           </div>
 
@@ -135,7 +169,7 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => void logout()}
-              className="px-4 py-2 rounded-xl text-xs font-medium bg-[#192C42] border border-slate-400/20 text-rose-300 hover:border-rose-400/40 cursor-pointer"
+              className="cf-glass-btn px-4 py-2 rounded-xl text-xs font-medium text-rose-300 cursor-pointer"
             >
               Sign Out
             </button>
@@ -146,7 +180,7 @@ export function SettingsView() {
               className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              <span>Save Profile</span>
+              <span>Save Account</span>
             </button>
           </div>
         </form>
@@ -187,7 +221,7 @@ export function SettingsView() {
           {SAAS_PLANS.map((plan) => {
             const isCurrent = (profile?.plan || 'starter') === plan.id;
             return (
-              <div key={plan.id} className="cf-card rounded-2xl p-5 space-y-3">
+              <div key={plan.id} className="cf-card cf-glass-interactive rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-base font-semibold text-white">{plan.name}</div>
                   <StatusTag
@@ -197,7 +231,7 @@ export function SettingsView() {
                 </div>
                 <div className="text-sm font-bold text-[#42DDF2]">{plan.pricingLabel}</div>
                 <p className="text-xs text-[#AAB9CC]">{plan.description}</p>
-                <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-400/15">
+                <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-white/10">
                   {plan.highlights.map((h) => (
                     <li key={h} className="flex items-center gap-2">
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#42DDF2] shrink-0" />
