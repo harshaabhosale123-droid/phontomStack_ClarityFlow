@@ -474,7 +474,33 @@ export function AuthPage({
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px] text-[#AAB9CC]">
-                      <span>3. In Supabase Dashboard &rarr; URL Configuration &rarr; Redirect URLs:</span>
+                      <span>3. In Supabase &rarr; URL Configuration &rarr; Site URL (replaces localhost):</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyToClipboard(
+                            'https://ais-dev-bjywuxspvgy2wus5mhtiq6-773072052141.asia-southeast1.run.app',
+                            'supabase_site_url',
+                          )
+                        }
+                        className="text-[10px] text-[#42DDF2] hover:underline flex items-center gap-1 cursor-pointer font-medium"
+                      >
+                        {copiedKey === 'supabase_site_url' ? (
+                          <Check className="w-3 h-3 text-[#42DDF2]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedKey === 'supabase_site_url' ? 'Copied!' : 'Copy Site URL'}</span>
+                      </button>
+                    </div>
+                    <div className="bg-[#071321] p-2 rounded-lg font-mono-data text-[11px] text-white/90 break-all border border-white/5 select-all">
+                      https://ais-dev-bjywuxspvgy2wus5mhtiq6-773072052141.asia-southeast1.run.app
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-[#AAB9CC]">
+                      <span>4. In Supabase &rarr; URL Configuration &rarr; Redirect URLs:</span>
                       <button
                         type="button"
                         onClick={() =>

@@ -251,3 +251,41 @@ export const SendMailRequestSchema = z.object({
   subject: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(8000),
 });
+
+export const ClarifyClientRequestSchema = z.object({
+  projectTitle: z.string().trim().max(160).optional(),
+  rawRequest: z
+    .string()
+    .trim()
+    .min(15, 'Please describe your project request in at least 15 characters.')
+    .max(25000, 'Project request exceeds the 25,000-character limit.'),
+  budgetHint: z.string().trim().max(120).optional(),
+  timelineHint: z.string().trim().max(120).optional(),
+  clientAnswers: z.record(z.string(), z.string().max(1000)).optional(),
+});
+
+export const PublishClientRequestSchema = z.object({
+  clientName: z.string().trim().min(1).max(120),
+  clientEmail: z.string().trim().email('Valid client email is required.').max(200),
+  companyName: z.string().trim().max(120).optional(),
+  projectTitle: z.string().trim().min(2).max(160),
+  rawRequest: z.string().trim().min(15).max(25000),
+  clarifiedSummary: z.string().trim().min(5).max(8000),
+  targetCategory: z.string().trim().max(120).optional().default('General Project'),
+  budgetHint: z.string().trim().max(120).optional().default('To be quoted'),
+  timelineHint: z.string().trim().max(120).optional().default('To be confirmed'),
+  confirmedScope: z.array(z.string().trim().min(1).max(800)).max(100),
+  deliverables: z.array(z.string().trim().min(1).max(800)).max(100),
+  clarificationQuestions: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(60),
+        questionText: z.string().min(1).max(600),
+        priority: QuestionPrioritySchema,
+      }),
+    )
+    .max(40),
+  clientAnswers: z.record(z.string(), z.string().max(1000)).default({}),
+  structuredAnalysis: z.record(z.string(), z.unknown()),
+});
+

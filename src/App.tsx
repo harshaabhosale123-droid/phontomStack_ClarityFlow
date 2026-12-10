@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Mail } from 'lucide-react';
+import { Bell, Inbox, Loader2, Mail } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkspaceShell, type WorkspaceSection } from './components/WorkspaceShell';
@@ -9,6 +9,10 @@ import {
   getSupabaseUserDisplayName,
   useAuth,
 } from './context/AuthContext';
+import {
+  fetchClientRequestsFeed,
+  fetchFreelancerNotifications,
+} from './lib/aiClient';
 import { formatFriendlySupabaseError } from './lib/supabaseError';
 import {
   listAnalyses,
@@ -28,6 +32,7 @@ import { BlogDetailPage } from './pages/content/BlogDetailPage';
 import { CaseStudyDetailPage } from './pages/content/CaseStudyDetailPage';
 import { ServiceDetailPage } from './pages/content/ServiceDetailPage';
 import { StyleGuidePage } from './pages/content/StyleGuidePage';
+import { ClientRequestsView } from './pages/workspace/ClientRequestsView';
 import { ClientsView } from './pages/workspace/ClientsView';
 import { MailView } from './pages/workspace/MailView';
 import { NewAnalysisView } from './pages/workspace/NewAnalysisView';
@@ -48,6 +53,8 @@ import type {
   AnalysisRecord,
   ChangeRequestRecord,
   ClientRecord,
+  ClientRequestDispatch,
+  FreelancerNotification,
   IntakeLinkRecord,
   MailDispatchRecord,
   ProjectRecord,
@@ -88,11 +95,27 @@ function ClarityFlowAppContent() {
   const [intakeLinks, setIntakeLinks] = useState<IntakeLinkRecord[]>([]);
   const [sharedBriefs, setSharedBriefs] = useState<SharedBriefRecord[]>([]);
   const [mailDispatches, setMailDispatches] = useState<MailDispatchRecord[]>([]);
+  const [dispatchedRequests, setDispatchedRequests] = useState<ClientRequestDispatch[]>([]);
+  const [freelancerNotifications, setFreelancerNotifications] = useState<FreelancerNotification[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
   const isAuthenticatedAndVerified = Boolean(user && emailVerified);
   const isClientPortal = profile?.portalRole === 'client';
+
+  const loadRequestDispatchFeed = useCallback(async () => {
+    if (!user || !emailVerified || isClientPortal) return;
+    try {
+      const [reqs, ntfs] = await Promise.all([
+        fetchClientRequestsFeed('freelancer'),
+        fetchFreelancerNotifications(),
+      ]);
+      setDispatchedRequests(reqs);
+      setFreelancerNotifications(ntfs);
+    } catch {
+      // Keep polling non-intrusive on transient failures
+    }
+  }, [user, emailVerified, isClientPortal]);
 
   const loadWorkspaceData = useCallback(async () => {
     if (!user || !emailVerified || isClientPortal) return;
@@ -100,7 +123,7 @@ function ClarityFlowAppContent() {
     setDataError(null);
     try {
       const uid = user.id;
-      const [prjs, clis, anls, scps, chgs, prps, lnks, shbs, mails] = await Promise.all([
+      const [prjs, clis, anls, scps, chgs, prps, lnks, shbs, mails, reqs, ntfs] = await Promise.all([
         listProjects(uid),
         listClients(uid),
         listAnalyses(uid),
@@ -110,6 +133,8 @@ function ClarityFlowAppContent() {
         listIntakeLinks(uid),
         listFreelancerSharedBriefs(uid),
         listFreelancerMailDispatches(uid),
+        fetchClientRequestsFeed('freelancer').catch(() => [] as ClientRequestDispatch[]),
+        fetchFreelancerNotifications().catch(() => [] as FreelancerNotification[]),
       ]);
       setProjects(prjs);
       setClients(clis);
@@ -120,6 +145,8 @@ function ClarityFlowAppContent() {
       setIntakeLinks(lnks);
       setSharedBriefs(shbs);
       setMailDispatches(mails);
+      setDispatchedRequests(reqs);
+      setFreelancerNotifications(ntfs);
     } catch (err) {
       setDataError(formatFriendlySupabaseError(err));
     } finally {
@@ -133,12 +160,20 @@ function ClarityFlowAppContent() {
         void loadWorkspaceData();
       }
       const cameFromOAuth = consumeOAuthPendingFlag();
-      if (route === 'auth' || cameFromOAuth) {
+      if (route === 'auth' || cameFromOAuth || window.location.hash.includes('workspace')) {
         setRoute('workspace');
         window.location.hash = 'workspace';
       }
     }
   }, [authReady, isAuthenticatedAndVerified, isClientPortal, loadWorkspaceData, route]);
+
+  useEffect(() => {
+    if (!authReady || !isAuthenticatedAndVerified || isClientPortal) return;
+    const timer = window.setInterval(() => {
+      void loadRequestDispatchFeed();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [authReady, isAuthenticatedAndVerified, isClientPortal, loadRequestDispatchFeed]);
 
   const navigatePublicHome = (sectionId?: string) => {
     setRoute('landing');
@@ -265,9 +300,12 @@ function ClarityFlowAppContent() {
   const unreadClientReplies = mailDispatches.filter(
     (m) => m.senderRole === 'client' && m.status === 'sent',
   ).length;
+  const openRequestsCount = dispatchedRequests.filter((r) => r.status === 'open').length;
+  const unreadRequestAlertCount = freelancerNotifications.filter((n) => !n.read).length;
 
   const sectionTitles: Record<WorkspaceSection, string> = {
     overview: 'Workspace Overview',
+    'client-requests': 'AI-Clarified Client Requests',
     profile: 'Freelancer Profile',
     projects: detailProjectId ? 'Project Details' : 'Projects',
     clients: 'Clients',
@@ -314,15 +352,36 @@ function ClarityFlowAppContent() {
         setIntakeLinks([]);
         setSharedBriefs([]);
         setMailDispatches([]);
+        setDispatchedRequests([]);
+        setFreelancerNotifications([]);
         navigatePublicHome('home');
         window.location.hash = '';
       }}
       userName={userName}
       userEmail={userEmail}
       unreadMailCount={unreadClientReplies}
+      openRequestsBadgeCount={unreadRequestAlertCount || openRequestsCount}
       pageTitle={sectionTitles[activeSection]}
       headerAction={
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDetailProjectId(null);
+              setActiveSection('client-requests');
+            }}
+            className="cf-glass-btn hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+          >
+            {unreadRequestAlertCount > 0 ? (
+              <Bell className="w-3.5 h-3.5 text-amber-300" />
+            ) : (
+              <Inbox className="w-3.5 h-3.5 text-[#A18BFF]" />
+            )}
+            <span>
+              Requests ({openRequestsCount}
+              {unreadRequestAlertCount > 0 ? ` · ${unreadRequestAlertCount} alert` : ''})
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -368,6 +427,8 @@ function ClarityFlowAppContent() {
               clients={clients}
               analyses={analyses}
               changeRequests={changeRequests}
+              clientRequests={dispatchedRequests}
+              notifications={freelancerNotifications}
               unreadMailCount={unreadClientReplies}
               loading={dataLoading}
               onNavigate={(sec) => {
@@ -380,6 +441,19 @@ function ClarityFlowAppContent() {
                 setActiveSection('projects');
                 setCreateProjectSignal((n) => n + 1);
               }}
+            />
+          )}
+
+          {activeSection === 'client-requests' && (
+            <ClientRequestsView
+              ownerUid={user!.id}
+              profile={profile}
+              freelancerName={userName}
+              requests={dispatchedRequests}
+              notifications={freelancerNotifications}
+              onRefreshAll={loadWorkspaceData}
+              onRefreshFeedOnly={loadRequestDispatchFeed}
+              onOpenProject={openProjectDetail}
             />
           )}
 

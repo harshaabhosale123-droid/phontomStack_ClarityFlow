@@ -60,7 +60,8 @@ function setOAuthPendingFlag(active: boolean) {
 
 export function isSupabaseUserVerified(user: User | null): boolean {
   if (!user) return false;
-  return Boolean(user.email_confirmed_at || user.confirmed_at);
+  const isGoogle = user.app_metadata?.provider === 'google';
+  return Boolean(user.email_confirmed_at || user.confirmed_at || isGoogle);
 }
 
 export function getSupabaseUserDisplayName(user: User | null): string {

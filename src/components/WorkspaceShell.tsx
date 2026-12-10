@@ -4,6 +4,7 @@ import {
   FileText,
   FolderKanban,
   Home,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -21,6 +22,7 @@ import { BrandMark } from './BrandMark';
 export type WorkspaceSection =
   | 'overview'
   | 'profile'
+  | 'client-requests'
   | 'projects'
   | 'clients'
   | 'new-analysis'
@@ -38,6 +40,7 @@ interface WorkspaceShellProps {
   userName: string;
   userEmail: string;
   unreadMailCount?: number;
+  openRequestsBadgeCount?: number;
   pageTitle: string;
   headerAction?: React.ReactNode;
   children: React.ReactNode;
@@ -49,6 +52,7 @@ const SIDEBAR_ITEMS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'client-requests', label: 'Client Requests', icon: Inbox },
   { id: 'profile', label: 'Freelancer Profile', icon: UserCircle2 },
   { id: 'projects', label: 'Projects', icon: FolderKanban },
   { id: 'clients', label: 'Clients', icon: Users },
@@ -68,6 +72,7 @@ export function WorkspaceShell({
   userName,
   userEmail,
   unreadMailCount = 0,
+  openRequestsBadgeCount = 0,
   pageTitle,
   headerAction,
   children,
@@ -120,6 +125,11 @@ export function WorkspaceShell({
               {item.id === 'mail' && unreadMailCount > 0 && (
                 <span className="font-mono-data text-[11px] font-bold text-[#42DDF2]">
                   {unreadMailCount}
+                </span>
+              )}
+              {item.id === 'client-requests' && openRequestsBadgeCount > 0 && (
+                <span className="font-mono-data text-[11px] font-bold text-[#A18BFF]">
+                  {openRequestsBadgeCount}
                 </span>
               )}
             </button>

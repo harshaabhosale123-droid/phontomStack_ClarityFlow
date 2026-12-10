@@ -1,7 +1,11 @@
 import type {
+  ClientRequestClarificationResult,
+  ClientRequestDispatch,
   DraftProposalOutput,
+  FreelancerNotification,
   ScopeGuardEvaluation,
   ScopeItem,
+  SharedClarificationQuestion,
   StructuredAnalysis,
 } from '../shared/types';
 import { requireSupabaseClient } from './supabase';
@@ -143,3 +147,138 @@ export async function sendServerMailDispatch(payload: {
     message: data.message || 'Dispatched to ClarityFlow Portal Mail.',
   };
 }
+
+export async function requestClientBriefClarification(payload: {
+  projectTitle?: string;
+  rawRequest: string;
+  budgetHint?: string;
+  timelineHint?: string;
+  clientAnswers?: Record<string, string>;
+}): Promise<ClientRequestClarificationResult> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/ai/clarify-client-request', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json()) as {
+    clarification?: ClientRequestClarificationResult;
+    error?: string;
+  };
+  if (!res.ok || !data.clarification) {
+    throw new Error(data.error || 'Unable to clarify project request with AI.');
+  }
+  return data.clarification;
+}
+
+export async function publishClarifiedClientRequest(payload: {
+  clientName: string;
+  clientEmail: string;
+  companyName?: string;
+  projectTitle: string;
+  rawRequest: string;
+  clarifiedSummary: string;
+  targetCategory: string;
+  budgetHint: string;
+  timelineHint: string;
+  confirmedScope: string[];
+  deliverables: string[];
+  clarificationQuestions: SharedClarificationQuestion[];
+  clientAnswers: Record<string, string>;
+  structuredAnalysis: StructuredAnalysis;
+}): Promise<ClientRequestDispatch> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/requests', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json()) as { request?: ClientRequestDispatch; error?: string };
+  if (!res.ok || !data.request) {
+    throw new Error(data.error || 'Unable to send clarified request to freelancers.');
+  }
+  return data.request;
+}
+
+export async function fetchClientRequestsFeed(
+  role: 'client' | 'freelancer',
+): Promise<ClientRequestDispatch[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/requests?role=${role}`, {
+    method: 'GET',
+    headers,
+  });
+
+  const data = (await res.json()) as { requests?: ClientRequestDispatch[]; error?: string };
+  if (!res.ok || !Array.isArray(data.requests)) {
+    throw new Error(data.error || 'Unable to load client request feed.');
+  }
+  return data.requests;
+}
+
+export async function acceptDispatchedClientRequest(
+  requestId: string,
+  freelancerName: string,
+): Promise<{
+  request: ClientRequestDispatch;
+  notifiedCount: number;
+  message: string;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/requests/${encodeURIComponent(requestId)}/accept`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ freelancerName }),
+  });
+
+  const data = (await res.json()) as {
+    request?: ClientRequestDispatch;
+    notifiedCount?: number;
+    message?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.request) {
+    throw new Error(data.error || 'Unable to accept this client request.');
+  }
+  return {
+    request: data.request,
+    notifiedCount: Number(data.notifiedCount ?? 0),
+    message: data.message || 'Project accepted.',
+  };
+}
+
+export async function fetchFreelancerNotifications(): Promise<FreelancerNotification[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/notifications', {
+    method: 'GET',
+    headers,
+  });
+
+  const data = (await res.json()) as {
+    notifications?: FreelancerNotification[];
+    error?: string;
+  };
+  if (!res.ok || !Array.isArray(data.notifications)) {
+    throw new Error(data.error || 'Unable to load notifications.');
+  }
+  return data.notifications;
+}
+
+export async function markNotificationAsRead(notificationId: string): Promise<void> {
+  const headers = await getAuthHeaders();
+  await fetch(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+    method: 'POST',
+    headers,
+  });
+}
+
+export async function markAllNotificationsAsRead(): Promise<void> {
+  const headers = await getAuthHeaders();
+  await fetch('/api/notifications/read-all', {
+    method: 'POST',
+    headers,
+  });
+}
+

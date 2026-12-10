@@ -7,6 +7,7 @@ import path from 'node:path';
 import { requireSupabaseAuth, type AuthenticatedRequest } from './server/auth.ts';
 import {
   analyzeProjectBrief,
+  clarifyClientRequestWithAi,
   draftCoordinationEmail,
   draftProposalSections,
   evaluateScopeGuard,
@@ -14,13 +15,24 @@ import {
   runClarityCoordinationChat,
 } from './server/geminiService.ts';
 import {
+  acceptClientRequestAtomically,
+  createClientRequestDispatch,
+  listClientRequestsForUser,
+  listFreelancerNotifications,
+  markAllFreelancerNotificationsRead,
+  markFreelancerNotificationRead,
+} from './server/requestDispatchStore.ts';
+import {
   AnalyzeBriefRequestSchema,
+  ClarifyClientRequestSchema,
   ClarityChatRequestSchema,
   DraftMailRequestSchema,
   DraftProposalRequestSchema,
+  PublishClientRequestSchema,
   ScopeGuardRequestSchema,
   SendMailRequestSchema,
 } from './src/shared/schemas.ts';
+import type { StructuredAnalysis } from './src/shared/types.ts';
 
 export async function createApp(httpServer?: http.Server) {
   const app = express();
@@ -32,7 +44,7 @@ export async function createApp(httpServer?: http.Server) {
     next();
   });
 
-  app.use(express.json({ limit: '100kb' }));
+  app.use(express.json({ limit: '512kb' }));
 
   const aiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -340,6 +352,151 @@ export async function createApp(httpServer?: http.Server) {
         message:
           'Delivered inside ClarityFlow Client Portal Mail. External SMTP/Resend relay is not configured on server; you can also open your default email client.',
       });
+    },
+  );
+
+  // Client Request -> AI Clarification -> Freelancers Dispatch Marketplace
+  app.post(
+    '/api/ai/clarify-client-request',
+    aiLimiter,
+    requireSupabaseAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = ClarifyClientRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid client project request payload.',
+        });
+        return;
+      }
+
+      try {
+        const clarification = await clarifyClientRequestWithAi(parsed.data);
+        res.json({ clarification });
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode || 502;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to clarify your project request with AI right now.';
+        res.status(status).json({ error: message });
+      }
+    },
+  );
+
+  app.get('/api/requests', requireSupabaseAuth, (req: AuthenticatedRequest, res) => {
+    const authUser = req.authUser!;
+    const role = req.query.role === 'client' ? 'client' : 'freelancer';
+    const requests = listClientRequestsForUser({
+      uid: authUser.uid,
+      email: authUser.email,
+      name: authUser.name,
+      role,
+    });
+    res.json({ requests });
+  });
+
+  app.post('/api/requests', requireSupabaseAuth, (req: AuthenticatedRequest, res) => {
+    const parsed = PublishClientRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid client request broadcast payload.',
+      });
+      return;
+    }
+
+    const authUser = req.authUser!;
+    const requestRecord = createClientRequestDispatch({
+      clientUid: authUser.uid,
+      clientName: parsed.data.clientName,
+      clientEmail: parsed.data.clientEmail,
+      companyName: parsed.data.companyName,
+      projectTitle: parsed.data.projectTitle,
+      rawRequest: parsed.data.rawRequest,
+      clarifiedSummary: parsed.data.clarifiedSummary,
+      targetCategory: parsed.data.targetCategory,
+      budgetHint: parsed.data.budgetHint,
+      timelineHint: parsed.data.timelineHint,
+      confirmedScope: parsed.data.confirmedScope,
+      deliverables: parsed.data.deliverables,
+      clarificationQuestions: parsed.data.clarificationQuestions,
+      clientAnswers: parsed.data.clientAnswers,
+      structuredAnalysis: parsed.data.structuredAnalysis as unknown as StructuredAnalysis,
+    });
+
+    res.status(201).json({ request: requestRecord });
+  });
+
+  app.post(
+    '/api/requests/:requestId/accept',
+    requireSupabaseAuth,
+    (req: AuthenticatedRequest, res) => {
+      const requestId = String(req.params.requestId || '').trim();
+      if (!requestId) {
+        res.status(400).json({ error: 'Request ID is required.' });
+        return;
+      }
+
+      const authUser = req.authUser!;
+      const body = req.body as { freelancerName?: unknown } | undefined;
+      const explicitName =
+        typeof body?.freelancerName === 'string' ? body.freelancerName.trim().slice(0, 120) : '';
+      const freelancerName =
+        explicitName || authUser.name || authUser.email?.split('@')[0] || 'Freelancer';
+
+      const outcome = acceptClientRequestAtomically({
+        requestId,
+        freelancerUid: authUser.uid,
+        freelancerName,
+        freelancerEmail: authUser.email || '',
+      });
+
+      if (outcome.ok === false) {
+        res.status(outcome.code).json({
+          error: outcome.message,
+          request: outcome.request,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        request: outcome.request,
+        notifiedCount: outcome.notifiedCount,
+        message: `Project accepted! Proposal locked for you and ${outcome.notifiedCount} other freelancer(s) were notified that the proposal has expired.`,
+      });
+    },
+  );
+
+  app.get('/api/notifications', requireSupabaseAuth, (req: AuthenticatedRequest, res) => {
+    const authUser = req.authUser!;
+    const notifications = listFreelancerNotifications({
+      uid: authUser.uid,
+      email: authUser.email,
+      name: authUser.name,
+    });
+    res.json({ notifications });
+  });
+
+  app.post(
+    '/api/notifications/read-all',
+    requireSupabaseAuth,
+    (req: AuthenticatedRequest, res) => {
+      const count = markAllFreelancerNotificationsRead(req.authUser!.uid);
+      res.json({ ok: true, markedCount: count });
+    },
+  );
+
+  app.post(
+    '/api/notifications/:notificationId/read',
+    requireSupabaseAuth,
+    (req: AuthenticatedRequest, res) => {
+      const notificationId = String(req.params.notificationId || '').trim();
+      const updated = markFreelancerNotificationRead(req.authUser!.uid, notificationId);
+      if (!updated) {
+        res.status(404).json({ error: 'Notification not found.' });
+        return;
+      }
+      res.json({ ok: true });
     },
   );
 

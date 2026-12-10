@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 export interface VerifiedAuthUser {
   uid: string;
   email?: string;
+  name?: string;
   emailVerified: boolean;
 }
 
@@ -11,13 +12,21 @@ export interface AuthenticatedRequest extends Request {
   authUser?: VerifiedAuthUser;
 }
 
+const FALLBACK_SUPABASE_URL = 'https://hioouyxhmfydmlyvhnqx.supabase.co';
+const FALLBACK_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhpb291eXhobWZ5ZG1seXZobnF4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MDU1NzcsImV4cCI6MjExMjM4MTU3N30._OomR5sJ1lHzAjhPHTA8_KcBuPWHKe8U-nmPxOHnYas';
+
 function getSupabaseServerConfig(): { url: string; apiKey: string } {
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    FALLBACK_SUPABASE_URL
+  ).trim();
   const apiKey = (
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.SUPABASE_ANON_KEY ||
     process.env.VITE_SUPABASE_ANON_KEY ||
-    ''
+    FALLBACK_SUPABASE_ANON_KEY
   ).trim();
   return { url, apiKey };
 }
@@ -47,11 +56,16 @@ export async function verifySupabaseAccessToken(token: string): Promise<Verified
   }
 
   const user = data.user;
-  const emailVerified = Boolean(user.email_confirmed_at || user.confirmed_at);
+  const isGoogle = user.app_metadata?.provider === 'google';
+  const emailVerified = Boolean(user.email_confirmed_at || user.confirmed_at || isGoogle);
+  const meta = user.user_metadata as Record<string, unknown> | undefined;
+  const rawName = meta?.full_name ?? meta?.name;
+  const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : undefined;
 
   return {
     uid: user.id,
     email: user.email,
+    name,
     emailVerified,
   };
 }

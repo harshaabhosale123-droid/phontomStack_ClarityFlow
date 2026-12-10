@@ -1,6 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Server } from 'node:http';
 import { createApp } from '../server.ts';
+import {
+  acceptClientRequestAtomically,
+  createClientRequestDispatch,
+  listClientRequestsForUser,
+  listFreelancerNotifications,
+  markAllFreelancerNotificationsRead,
+  registerFreelancerPresence,
+  resetDispatchStoreForTests,
+} from '../server/requestDispatchStore.ts';
+import type { StructuredAnalysis } from '../src/shared/types.ts';
 
 describe('ClarityFlow Server Security & Endpoints', () => {
   let server: Server;
@@ -176,5 +186,161 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     expect(htmlRes.status).toBe(200);
     const htmlContent = await htmlRes.text();
     expect(htmlContent).toContain('CLARITYFLOW_AUTH_SUCCESS');
+  });
+
+  it('rejects unauthenticated access to client request dispatch & notification endpoints with 401', async () => {
+    const clarifyRes = await fetch(`${baseUrl}/api/ai/clarify-client-request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rawRequest: 'Need a customer onboarding portal with payments and email alerts.',
+      }),
+    });
+    expect(clarifyRes.status).toBe(401);
+
+    const listReqRes = await fetch(`${baseUrl}/api/requests?role=freelancer`);
+    expect(listReqRes.status).toBe(401);
+
+    const acceptRes = await fetch(`${baseUrl}/api/requests/creq_demo/accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ freelancerName: 'Alex' }),
+    });
+    expect(acceptRes.status).toBe(401);
+
+    const notifRes = await fetch(`${baseUrl}/api/notifications`);
+    expect(notifRes.status).toBe(401);
+  });
+});
+
+describe('Client Request -> AI Dispatch -> Freelancer Accept & Proposal Expired Store', () => {
+  const sampleAnalysis: StructuredAnalysis = {
+    projectOverview: {
+      summary: 'Client wants an AI-clarified SaaS booking and Stripe billing portal.',
+      supportingEvidence: 'Build a SaaS booking and Stripe billing portal',
+      evidenceVerified: true,
+    },
+    clientObjectives: [],
+    requirements: [],
+    missingInformation: [],
+    contradictions: [],
+    requestedDeliverables: [],
+    knownConstraints: [],
+    unresolvedDecisions: [],
+    clarificationQuestions: [],
+    inputBoundary: {
+      serializedAsJson: true,
+      systemInstructionsSeparated: true,
+      promptInjectionGuaranteedBlocked: false,
+    },
+    analyzedAt: new Date().toISOString(),
+  };
+
+  beforeEach(() => {
+    resetDispatchStoreForTests();
+  });
+
+  it('dispatches AI-clarified client requests to freelancers and notifies others Proposal Expired upon first acceptance', () => {
+    // Register two active freelancers on the dashboard
+    registerFreelancerPresence({ uid: 'free_a', email: 'alex@studio.dev', name: 'Alex' });
+    registerFreelancerPresence({ uid: 'free_b', email: 'maya@studio.dev', name: 'Maya' });
+
+    // Client publishes AI-clarified request
+    const created = createClientRequestDispatch({
+      clientUid: 'cli_1',
+      clientName: 'Jordan',
+      clientEmail: 'jordan@acme.com',
+      companyName: 'Acme Corp',
+      projectTitle: 'SaaS Booking & Billing Portal',
+      rawRequest: 'Build a SaaS booking and Stripe billing portal for studio teams.',
+      clarifiedSummary: 'Structured booking workflow with Stripe subscriptions and email reminders.',
+      targetCategory: 'Web SaaS Application',
+      budgetHint: '$4,000',
+      timelineHint: '4 weeks',
+      confirmedScope: ['Booking calendar', 'Stripe subscription billing'],
+      deliverables: ['Production React app', 'Stripe webhook backend'],
+      clarificationQuestions: [
+        { id: 'q1', questionText: 'Do you need multi-currency billing?', priority: 'HIGH' },
+      ],
+      clientAnswers: { q1: 'USD and EUR only' },
+      structuredAnalysis: sampleAnalysis,
+    });
+
+    // Both freelancers see the open request and new_request notification
+    const freelancerFeed = listClientRequestsForUser({
+      uid: 'free_a',
+      email: 'alex@studio.dev',
+      name: 'Alex',
+      role: 'freelancer',
+    });
+    expect(freelancerFeed).toHaveLength(1);
+    expect(freelancerFeed[0].status).toBe('open');
+
+    const mayaInitialNotifs = listFreelancerNotifications({
+      uid: 'free_b',
+      email: 'maya@studio.dev',
+      name: 'Maya',
+    });
+    expect(mayaInitialNotifs.some((n) => n.type === 'new_request')).toBe(true);
+
+    // Freelancer A accepts the request first
+    const acceptOutcome = acceptClientRequestAtomically({
+      requestId: created.requestId,
+      freelancerUid: 'free_a',
+      freelancerName: 'Alex',
+      freelancerEmail: 'alex@studio.dev',
+    });
+    expect(acceptOutcome.ok).toBe(true);
+    if (acceptOutcome.ok) {
+      expect(acceptOutcome.request.status).toBe('accepted');
+      expect(acceptOutcome.request.acceptedByUid).toBe('free_a');
+      expect(acceptOutcome.notifiedCount).toBe(1);
+    }
+
+    // Freelancer B tries to accept the same request -> rejected with 409 Proposal Expired
+    const duplicateOutcome = acceptClientRequestAtomically({
+      requestId: created.requestId,
+      freelancerUid: 'free_b',
+      freelancerName: 'Maya',
+      freelancerEmail: 'maya@studio.dev',
+    });
+    expect(duplicateOutcome.ok).toBe(false);
+    if (!duplicateOutcome.ok) {
+      expect(duplicateOutcome.code).toBe(409);
+      expect(duplicateOutcome.message).toContain('Proposal Expired');
+    }
+
+    // Freelancer B receives a Proposal Expired notification; Freelancer A does not
+    const mayaNotifs = listFreelancerNotifications({
+      uid: 'free_b',
+      email: 'maya@studio.dev',
+      name: 'Maya',
+    });
+    expect(
+      mayaNotifs.some(
+        (n) =>
+          n.type === 'proposal_expired' &&
+          n.requestId === created.requestId &&
+          n.message.includes('Proposal Expired'),
+      ),
+    ).toBe(true);
+
+    const alexNotifs = listFreelancerNotifications({
+      uid: 'free_a',
+      email: 'alex@studio.dev',
+      name: 'Alex',
+    });
+    expect(alexNotifs.some((n) => n.type === 'proposal_expired')).toBe(false);
+
+    // A newly active third freelancer who opens the dashboard afterward also gets Proposal Expired backfill
+    const lateNotifs = listFreelancerNotifications({
+      uid: 'free_c',
+      email: 'sam@studio.dev',
+      name: 'Sam',
+    });
+    expect(lateNotifs.some((n) => n.type === 'proposal_expired')).toBe(true);
+
+    const marked = markAllFreelancerNotificationsRead('free_b');
+    expect(marked).toBeGreaterThan(0);
   });
 });

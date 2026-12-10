@@ -334,3 +334,57 @@ export interface DraftMailOutput {
   subject: string;
   body: string;
 }
+
+export type ClientRequestStatus = 'open' | 'accepted' | 'cancelled';
+
+export interface ClientRequestClarificationResult {
+  suggestedTitle: string;
+  clarifiedSummary: string;
+  targetCategory: string;
+  budgetHint: string;
+  timelineHint: string;
+  confirmedScope: string[];
+  deliverables: string[];
+  clarificationQuestions: SharedClarificationQuestion[];
+  structuredAnalysis: StructuredAnalysis;
+}
+
+export interface ClientRequestDispatch {
+  requestId: string;
+  clientUid: string;
+  clientName: string;
+  clientEmail: string;
+  companyName?: string;
+  projectTitle: string;
+  rawRequest: string;
+  clarifiedSummary: string;
+  targetCategory: string;
+  budgetHint: string;
+  timelineHint: string;
+  confirmedScope: string[];
+  deliverables: string[];
+  clarificationQuestions: SharedClarificationQuestion[];
+  clientAnswers: Record<string, string>;
+  structuredAnalysis: StructuredAnalysis;
+  status: ClientRequestStatus;
+  acceptedByUid?: string;
+  acceptedByName?: string;
+  acceptedByEmail?: string;
+  acceptedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FreelancerNotification {
+  notificationId: string;
+  recipientUid: string;
+  requestId: string;
+  projectTitle: string;
+  type: 'proposal_expired' | 'new_request';
+  title: string;
+  message: string;
+  acceptedByName?: string;
+  read: boolean;
+  createdAt: string;
+}
+

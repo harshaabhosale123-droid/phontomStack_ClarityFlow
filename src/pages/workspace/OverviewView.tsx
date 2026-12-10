@@ -1,7 +1,9 @@
 import {
+  AlertTriangle,
   ArrowRight,
   FileCheck2,
   FolderKanban,
+  Inbox,
   Mail,
   PlusCircle,
   ShieldAlert,
@@ -14,6 +16,8 @@ import type {
   AnalysisRecord,
   ChangeRequestRecord,
   ClientRecord,
+  ClientRequestDispatch,
+  FreelancerNotification,
   ProjectRecord,
 } from '../../shared/types';
 import { projectStatusTone, StatusTag } from '../../components/StatusTag';
@@ -25,6 +29,8 @@ interface OverviewViewProps {
   clients: ClientRecord[];
   analyses: AnalysisRecord[];
   changeRequests: ChangeRequestRecord[];
+  clientRequests?: ClientRequestDispatch[];
+  notifications?: FreelancerNotification[];
   unreadMailCount?: number;
   loading: boolean;
   onNavigate: (section: WorkspaceSection) => void;
@@ -38,6 +44,8 @@ export function OverviewView({
   clients,
   analyses,
   changeRequests,
+  clientRequests = [],
+  notifications = [],
   unreadMailCount = 0,
   loading,
   onNavigate,
@@ -46,27 +54,31 @@ export function OverviewView({
 }: OverviewViewProps) {
   const activeProjects = projects.filter((p) => p.projectStatus !== 'archived');
   const pendingScopeReviews = changeRequests.filter((c) => c.status === 'pending_review');
+  const openClientRequests = clientRequests.filter((r) => r.status === 'open');
+  const unreadExpiredAlerts = notifications.filter(
+    (n) => !n.read && n.type === 'proposal_expired',
+  );
 
   const stats = [
+    {
+      label: 'Open Client Requests',
+      value: openClientRequests.length,
+      icon: Inbox,
+      target: 'client-requests' as const,
+      accent: 'text-[#42DDF2]',
+    },
     {
       label: 'Active Projects',
       value: activeProjects.length,
       icon: FolderKanban,
       target: 'projects' as const,
-      accent: 'text-[#42DDF2]',
+      accent: 'text-[#A18BFF]',
     },
     {
       label: 'Saved Clients',
       value: clients.length,
       icon: Users,
       target: 'clients' as const,
-      accent: 'text-[#A18BFF]',
-    },
-    {
-      label: 'Brief Analyses',
-      value: analyses.length,
-      icon: FileCheck2,
-      target: 'briefs' as const,
       accent: 'text-[#42DDF2]',
     },
     {
@@ -99,12 +111,20 @@ export function OverviewView({
             Welcome back, {userName}
           </h2>
           <p className="text-sm text-[#AAB9CC] max-w-2xl">
-            Every metric below reflects your live Supabase workspace. Analyze new client briefs,
-            confirm evidence, dispatch client mail, and protect approved scope baselines.
+            Review AI-clarified client requests, accept open briefs before they expire, confirm
+            evidence, dispatch client mail, and protect approved scope baselines.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('client-requests')}
+            className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
+          >
+            <Inbox className="w-4 h-4 text-[#42DDF2]" />
+            <span>Client Requests ({openClientRequests.length})</span>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('profile')}
@@ -131,7 +151,59 @@ export function OverviewView({
         </div>
       </motion.div>
 
-      {/* Real Supabase Counts */}
+      {/* Incoming Client Requests or Proposal Expired Alert Strip */}
+      {(unreadExpiredAlerts.length > 0 || openClientRequests.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {openClientRequests.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('client-requests')}
+              className="cf-card cf-glass-interactive rounded-2xl p-5 text-left flex items-center justify-between gap-4 border border-[#42DDF2]/35 cursor-pointer"
+            >
+              <div className="space-y-1">
+                <div className="text-xs font-mono-data text-[#42DDF2]">
+                  {openClientRequests.length} OPEN AI-CLARIFIED BRIEF
+                  {openClientRequests.length === 1 ? '' : 'S'}
+                </div>
+                <div className="text-sm font-semibold text-white">
+                  {openClientRequests[0].projectTitle}
+                </div>
+                <div className="text-xs text-[#AAB9CC]">
+                  From {openClientRequests[0].clientName} · {openClientRequests[0].targetCategory} ·{' '}
+                  {openClientRequests[0].budgetHint}
+                </div>
+              </div>
+              <span className="cf-cyan-btn px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0">
+                Review &amp; Accept
+              </span>
+            </button>
+          )}
+
+          {unreadExpiredAlerts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('client-requests')}
+              className="cf-card cf-glass-interactive rounded-2xl p-5 text-left flex items-center justify-between gap-4 border border-rose-400/40 bg-rose-500/10 cursor-pointer"
+            >
+              <div className="space-y-1">
+                <div className="text-xs font-mono-data text-rose-300 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>{unreadExpiredAlerts.length} PROPOSAL EXPIRED NOTIFICATION</span>
+                </div>
+                <div className="text-sm font-semibold text-white">
+                  {unreadExpiredAlerts[0].title}
+                </div>
+                <div className="text-xs text-rose-100/90">
+                  {unreadExpiredAlerts[0].message}
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-rose-300 shrink-0" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Real Workspace Counts */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {stats.map((stat, idx) => {
           const Icon = stat.icon;

@@ -3,6 +3,7 @@ import {
   ArrowRightLeft,
   BadgeCheck,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   FileCheck2,
@@ -11,6 +12,7 @@ import {
   LogOut,
   Mail,
   MessageSquareText,
+  RefreshCw,
   Send,
   Sparkles,
   UserCheck,
@@ -19,7 +21,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import { BrandMark } from '../../components/BrandMark';
 import { StatusTag } from '../../components/StatusTag';
 import { useAuth } from '../../context/AuthContext';
-import { requestMailDraft, sendServerMailDispatch } from '../../lib/aiClient';
+import {
+  fetchClientRequestsFeed,
+  publishClarifiedClientRequest,
+  requestClientBriefClarification,
+  requestMailDraft,
+  sendServerMailDispatch,
+} from '../../lib/aiClient';
 import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   createMailDispatch,
@@ -29,9 +37,14 @@ import {
   markMailDispatchRead,
   submitClientBriefResponse,
 } from '../../lib/supabaseService';
-import type { MailDispatchRecord, SharedBriefRecord } from '../../shared/types';
+import type {
+  ClientRequestClarificationResult,
+  ClientRequestDispatch,
+  MailDispatchRecord,
+  SharedBriefRecord,
+} from '../../shared/types';
 
-type ClientTab = 'briefs' | 'mail' | 'ai-helper' | 'profile';
+type ClientTab = 'send-request' | 'briefs' | 'mail' | 'ai-helper' | 'profile';
 
 export function ClientPortalView({
   onBackHome,
@@ -40,12 +53,24 @@ export function ClientPortalView({
 }) {
   const { user, profile, saveProfileSettings, switchPortalRole, logout } = useAuth();
 
-  const [tab, setTab] = useState<ClientTab>('briefs');
+  const [tab, setTab] = useState<ClientTab>('send-request');
   const [sharedBriefs, setSharedBriefs] = useState<SharedBriefRecord[]>([]);
   const [mails, setMails] = useState<MailDispatchRecord[]>([]);
+  const [dispatchedRequests, setDispatchedRequests] = useState<ClientRequestDispatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Client -> AI -> Freelancers request dispatch builder
+  const [reqProjectTitle, setReqProjectTitle] = useState('');
+  const [reqRawText, setReqRawText] = useState('');
+  const [reqBudgetHint, setReqBudgetHint] = useState('');
+  const [reqTimelineHint, setReqTimelineHint] = useState('');
+  const [clarification, setClarification] = useState<ClientRequestClarificationResult | null>(null);
+  const [dispatchTitle, setDispatchTitle] = useState('');
+  const [dispatchAnswers, setDispatchAnswers] = useState<Record<string, string>>({});
+  const [clarifyingRequest, setClarifyingRequest] = useState(false);
+  const [publishingRequest, setPublishingRequest] = useState(false);
 
   const [selectedShareId, setSelectedShareId] = useState<string>('');
   const [answerMap, setAnswerMap] = useState<Record<string, string>>({});
@@ -77,30 +102,46 @@ export function ClientPortalView({
 
   const clientEmail = (user?.email || profile?.email || '').trim().toLowerCase();
 
-  const loadClientData = async () => {
+  const loadClientData = async (silent = false) => {
     if (!clientEmail) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
-      const [briefRows, mailRows] = await Promise.all([
+      const [briefRows, mailRows, reqRows] = await Promise.all([
         listClientSharedBriefs(clientEmail),
         listClientMailDispatches(clientEmail),
+        fetchClientRequestsFeed('client').catch(() => [] as ClientRequestDispatch[]),
       ]);
       setSharedBriefs(briefRows);
       setMails(mailRows);
+      setDispatchedRequests(reqRows);
       if (briefRows.length > 0 && !selectedShareId) {
         setSelectedShareId(briefRows[0].shareId);
         setReplyShareId(briefRows[0].shareId);
       }
     } catch (err) {
-      setError(formatFriendlySupabaseError(err));
+      if (!silent) {
+        setError(formatFriendlySupabaseError(err));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     void loadClientData();
+  }, [clientEmail]);
+
+  useEffect(() => {
+    if (!clientEmail) return;
+    const timer = window.setInterval(() => {
+      void loadClientData(true);
+    }, 10000);
+    return () => window.clearInterval(timer);
   }, [clientEmail]);
 
   useEffect(() => {
@@ -274,6 +315,88 @@ export function ClientPortalView({
     }
   };
 
+  const handleClarifyRequestWithAi = async (includeAnswers = false) => {
+    const trimmedRaw = reqRawText.trim();
+    if (trimmedRaw.length < 15) {
+      setError('Please describe your project request in at least 15 characters so AI can clarify it.');
+      return;
+    }
+
+    setClarifyingRequest(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await requestClientBriefClarification({
+        projectTitle: (dispatchTitle || reqProjectTitle).trim() || undefined,
+        rawRequest: trimmedRaw,
+        budgetHint: reqBudgetHint.trim() || undefined,
+        timelineHint: reqTimelineHint.trim() || undefined,
+        clientAnswers: includeAnswers ? dispatchAnswers : undefined,
+      });
+      setClarification(result);
+      setDispatchTitle(result.suggestedTitle || reqProjectTitle.trim() || 'Client Project Request');
+      if (!includeAnswers) {
+        setDispatchAnswers({});
+      }
+      setNotice(
+        includeAnswers
+          ? 'AI re-clarified your project brief with your answers. Review and send to freelancers.'
+          : 'AI clarified your project request! Answer any helpful questions below, then send it to freelancers.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to clarify project request.');
+    } finally {
+      setClarifyingRequest(false);
+    }
+  };
+
+  const handlePublishRequestToFreelancers = async () => {
+    if (!clarification) return;
+    const finalTitle = (dispatchTitle || clarification.suggestedTitle || reqProjectTitle).trim();
+    if (finalTitle.length < 2) {
+      setError('Please provide a project title before sending to freelancers.');
+      return;
+    }
+
+    setPublishingRequest(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await publishClarifiedClientRequest({
+        clientName: clientName.trim() || profile?.fullName || clientEmail.split('@')[0] || 'Client Partner',
+        clientEmail,
+        companyName: companyName.trim() || undefined,
+        projectTitle: finalTitle,
+        rawRequest: reqRawText.trim(),
+        clarifiedSummary: clarification.clarifiedSummary,
+        targetCategory: clarification.targetCategory,
+        budgetHint: reqBudgetHint.trim() || clarification.budgetHint || 'To be quoted',
+        timelineHint: reqTimelineHint.trim() || clarification.timelineHint || 'To be confirmed',
+        confirmedScope: clarification.confirmedScope,
+        deliverables: clarification.deliverables,
+        clarificationQuestions: clarification.clarificationQuestions,
+        clientAnswers: dispatchAnswers,
+        structuredAnalysis: clarification.structuredAnalysis,
+      });
+
+      setDispatchedRequests((prev) => [created, ...prev]);
+      setClarification(null);
+      setReqProjectTitle('');
+      setReqRawText('');
+      setReqBudgetHint('');
+      setReqTimelineHint('');
+      setDispatchTitle('');
+      setDispatchAnswers({});
+      setNotice(
+        `"${created.projectTitle}" is now live in the Freelancers Dashboard. The first freelancer to accept will claim the project, and all others will be notified that the proposal has expired.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to broadcast request to freelancers.');
+    } finally {
+      setPublishingRequest(false);
+    }
+  };
+
   const unreadMailCount = mails.filter((m) => m.senderRole === 'freelancer' && m.status === 'sent').length;
 
   return (
@@ -364,6 +487,12 @@ export function ClientPortalView({
 
           <div className="flex items-center gap-3 shrink-0">
             <div className="cf-card-secondary rounded-xl px-4 py-2.5 text-center">
+              <div className="text-[11px] text-[#AAB9CC]">Dispatched</div>
+              <div className="font-mono-data text-lg font-bold text-[#A18BFF]">
+                {dispatchedRequests.length}
+              </div>
+            </div>
+            <div className="cf-card-secondary rounded-xl px-4 py-2.5 text-center">
               <div className="text-[11px] text-[#AAB9CC]">Shared Briefs</div>
               <div className="font-mono-data text-lg font-bold text-white">
                 {sharedBriefs.length}
@@ -382,9 +511,10 @@ export function ClientPortalView({
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {(
             [
+              ['send-request', `Send Request to AI (${dispatchedRequests.length})`, Send],
               ['briefs', `Shared Briefs (${sharedBriefs.length})`, FileCheck2],
               ['mail', `Mail Inbox & Reply (${mails.length})`, Mail],
-              ['ai-helper', 'AI Brief Clarifier', Sparkles],
+              ['ai-helper', 'AI Brief Clarifier Chat', Sparkles],
               ['profile', 'Client Profile', UserCheck],
             ] as [ClientTab, string, React.ComponentType<{ className?: string }>][]
           ).map(([id, label, Icon]) => {
@@ -420,6 +550,355 @@ export function ClientPortalView({
         )}
 
         <AnimatePresence mode="wait">
+          {tab === 'send-request' && (
+            <motion.div
+              key="send-request"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.25 }}
+              className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+            >
+              {/* Left: Client -> AI Clarification -> Send to Freelancers */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="cf-card cf-gloss-sheen rounded-2xl p-6 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-white flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-[#A18BFF]" />
+                        <span>Describe Project to AI &amp; Dispatch to Freelancers</span>
+                      </h2>
+                      <p className="text-xs text-[#AAB9CC] mt-1">
+                        Write your rough idea below. ClarityFlow AI structures the requirements,
+                        highlights missing details, and broadcasts your clarified brief to all
+                        available freelancers. Once one freelancer accepts, the proposal closes for
+                        everyone else.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs text-[#AAB9CC] mb-1">
+                        Project Title (optional — AI can generate)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={160}
+                        value={reqProjectTitle}
+                        onChange={(e) => setReqProjectTitle(e.target.value)}
+                        placeholder="e.g. SaaS Booking & Client Billing Portal"
+                        className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-[#AAB9CC] mb-1">
+                        Company / Brand (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                        placeholder="Acme Studio"
+                        className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-[#AAB9CC] mb-1">
+                        Estimated Budget (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={reqBudgetHint}
+                        onChange={(e) => setReqBudgetHint(e.target.value)}
+                        placeholder="e.g. $3,500 – $5,000"
+                        className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-[#AAB9CC] mb-1">
+                        Target Timeline (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={reqTimelineHint}
+                        onChange={(e) => setReqTimelineHint(e.target.value)}
+                        placeholder="e.g. 4 weeks"
+                        className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-[#AAB9CC] mb-1">
+                      Your Raw Project Request *
+                    </label>
+                    <textarea
+                      rows={5}
+                      maxLength={25000}
+                      value={reqRawText}
+                      onChange={(e) => setReqRawText(e.target.value)}
+                      placeholder="Explain what you need built, your users, key features, integrations, and any timeline or design preferences..."
+                      className="cf-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[11px] text-[#AAB9CC]">
+                      Sending as {clientName || profile?.fullName || clientEmail} ({clientEmail})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleClarifyRequestWithAi(false)}
+                      disabled={clarifyingRequest || reqRawText.trim().length < 15}
+                      className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {clarifyingRequest ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-4 h-4" />
+                      )}
+                      <span>
+                        {clarifyingRequest
+                          ? 'Clarifying with AI...'
+                          : clarification
+                            ? 'Re-Analyze Raw Request'
+                            : 'Analyze & Clarify with AI'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Step 2: AI Clarified Preview + Client Answers + Broadcast CTA */}
+                {clarification && (
+                  <div className="cf-card rounded-2xl p-6 space-y-5 border border-[#42DDF2]/35">
+                    <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-white/10">
+                      <div className="space-y-1 flex-1 min-w-[220px]">
+                        <div className="text-[11px] font-mono-data text-[#42DDF2]">
+                          AI CLARIFIED BRIEF PREVIEW · {clarification.targetCategory.toUpperCase()}
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={160}
+                          value={dispatchTitle}
+                          onChange={(e) => setDispatchTitle(e.target.value)}
+                          className="cf-glass-input w-full rounded-xl px-3 py-1.5 text-base font-bold text-white mt-1"
+                        />
+                      </div>
+                      <div className="text-xs text-[#AAB9CC] font-mono-data text-right space-y-0.5">
+                        <div>Budget: {reqBudgetHint.trim() || clarification.budgetHint}</div>
+                        <div>Timeline: {reqTimelineHint.trim() || clarification.timelineHint}</div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[#AAB9CC]">
+                        Clarified Executive Summary
+                      </h3>
+                      <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
+                        {clarification.clarifiedSummary}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-semibold text-white">Confirmed Scope</h4>
+                        {clarification.confirmedScope.length === 0 ? (
+                          <p className="text-xs text-[#AAB9CC]">
+                            Scope items will be finalized with the freelancer.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {clarification.confirmedScope.map((item, idx) => (
+                              <li
+                                key={idx}
+                                className="cf-card-secondary rounded-lg px-3 py-2 text-xs text-slate-200 flex items-start gap-2"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 text-[#42DDF2] shrink-0 mt-0.5" />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-semibold text-white">Expected Deliverables</h4>
+                        {clarification.deliverables.length === 0 ? (
+                          <p className="text-xs text-[#AAB9CC]">
+                            Deliverables will be confirmed after freelancer review.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {clarification.deliverables.map((deliv, idx) => (
+                              <li
+                                key={idx}
+                                className="cf-card-secondary rounded-lg px-3 py-2 text-xs text-slate-200"
+                              >
+                                {deliv}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+
+                    {clarification.clarificationQuestions.length > 0 && (
+                      <div className="space-y-2.5 pt-2 border-t border-white/10">
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="text-xs font-semibold text-white">
+                            AI Clarification Questions (Optional — Answer before sending)
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() => void handleClarifyRequestWithAi(true)}
+                            disabled={clarifyingRequest}
+                            className="text-xs font-semibold text-[#A18BFF] hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Update Brief with Answers</span>
+                          </button>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {clarification.clarificationQuestions.map((q) => (
+                            <div
+                              key={q.id}
+                              className="cf-card-secondary rounded-xl p-3.5 space-y-2 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-medium text-white">{q.questionText}</span>
+                                <StatusTag
+                                  label={q.priority}
+                                  tone={q.priority === 'HIGH' ? 'rose' : 'cyan'}
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                maxLength={1000}
+                                value={dispatchAnswers[q.id] || ''}
+                                onChange={(e) =>
+                                  setDispatchAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                                }
+                                placeholder="Add your answer so freelancers get complete clarity..."
+                                className="cf-glass-input w-full rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-slate-400"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => void handlePublishRequestToFreelancers()}
+                        disabled={publishingRequest}
+                        className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      >
+                        {publishingRequest ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Send className="w-4 h-4" />
+                        )}
+                        <span>
+                          {publishingRequest
+                            ? 'Sending to Freelancers...'
+                            : 'Send Clarified Request to Freelancers'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Live Request Dispatch Status */}
+              <div className="lg:col-span-5 cf-card rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-semibold text-white">
+                      Your Sent Requests ({dispatchedRequests.length})
+                    </h3>
+                    <p className="text-xs text-[#AAB9CC]">
+                      Live freelancer claim status updates automatically.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadClientData(true)}
+                    className="cf-glass-btn p-2 rounded-lg text-[#AAB9CC] hover:text-white cursor-pointer"
+                    title="Refresh status"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {dispatchedRequests.length === 0 ? (
+                  <div className="cf-card-secondary rounded-xl p-6 text-center space-y-2 text-xs text-[#AAB9CC]">
+                    <Clock className="w-7 h-7 text-[#A18BFF] mx-auto" />
+                    <p>
+                      You haven&apos;t sent a clarified project request yet. Enter your idea on the
+                      left, let AI structure it, and broadcast it to freelancers.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3 max-h-[42rem] overflow-y-auto pr-1">
+                    {dispatchedRequests.map((req) => {
+                      const accepted = req.status === 'accepted';
+                      return (
+                        <div
+                          key={req.requestId}
+                          className={`cf-card-secondary rounded-xl p-4 space-y-2.5 text-xs ${
+                            accepted ? 'border border-emerald-400/35' : ''
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-sm font-semibold text-white leading-snug">
+                              {req.projectTitle}
+                            </span>
+                            <StatusTag
+                              label={accepted ? 'ACCEPTED' : 'OPEN'}
+                              tone={accepted ? 'emerald' : 'cyan'}
+                            />
+                          </div>
+
+                          <div className="text-[11px] text-[#AAB9CC] font-mono-data">
+                            {req.targetCategory} · {req.budgetHint} · {req.timelineHint}
+                          </div>
+
+                          <p className="text-slate-200 leading-relaxed line-clamp-3">
+                            {req.clarifiedSummary}
+                          </p>
+
+                          {accepted ? (
+                            <div className="rounded-lg bg-emerald-500/10 border border-emerald-400/30 px-3 py-2 text-emerald-200 space-y-0.5">
+                              <div className="font-semibold flex items-center gap-1.5">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                                <span>Accepted by {req.acceptedByName}</span>
+                              </div>
+                              <div className="text-[11px] text-emerald-300/85">
+                                Proposal locked on {formatSupabaseDate(req.acceptedAt)}. All other
+                                freelancers were notified that this proposal expired.
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-[#42DDF2] flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>Live in Freelancer Dashboards — waiting for first acceptance</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+
           {tab === 'briefs' && (
             <motion.div
               key="briefs"
@@ -441,16 +920,15 @@ export function ClientPortalView({
                     No project briefs shared with {clientEmail} yet
                   </h2>
                   <p className="text-sm text-[#AAB9CC] max-w-lg mx-auto">
-                    Ask your freelancer to share their ClarityFlow brief or send an email dispatch
-                    to <strong className="text-white">{clientEmail}</strong>, or use our AI Brief
-                    Clarifier tab to organize your requirements first.
+                    Send a new project request to ClarityFlow AI to broadcast it to freelancers, or
+                    once a freelancer accepts your request, your shared scope brief will appear here.
                   </p>
                   <button
                     type="button"
-                    onClick={() => setTab('ai-helper')}
+                    onClick={() => setTab('send-request')}
                     className="cf-cyan-btn px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
                   >
-                    Open AI Brief Clarifier
+                    Send Project Request to AI
                   </button>
                 </div>
               ) : (
