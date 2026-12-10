@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Building2, Edit3, FolderKanban, Loader2, Mail, Plus, Trash2, Users } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
-import { createClient, deleteClient, updateClient } from '../../lib/firestoreService';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
+import { createClient, deleteClient, updateClient } from '../../lib/supabaseService';
 import type { ClientRecord, ProjectRecord } from '../../shared/types';
 
 interface ClientsViewProps {
@@ -64,7 +64,7 @@ export function ClientsView({
       await onRefresh();
       setShowForm(false);
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSaving(false);
     }
@@ -78,7 +78,7 @@ export function ClientsView({
       setConfirmDeleteId(null);
       await onRefresh();
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSaving(false);
     }

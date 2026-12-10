@@ -15,8 +15,8 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { StatusTag } from '../../components/StatusTag';
-import { useAuth } from '../../context/AuthContext';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { getSupabaseUserDisplayName, useAuth } from '../../context/AuthContext';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import type { AccountType, FreelancerAvailability } from '../../shared/types';
 
 export function ProfileView({
@@ -26,9 +26,11 @@ export function ProfileView({
   projectCount: number;
   clientCount: number;
 }) {
-  const { profile, firebaseUser, saveProfileSettings, switchPortalRole } = useAuth();
+  const { profile, user, saveProfileSettings, switchPortalRole } = useAuth();
 
-  const [fullName, setFullName] = useState(profile?.fullName || firebaseUser?.displayName || '');
+  const [fullName, setFullName] = useState(
+    profile?.fullName || getSupabaseUserDisplayName(user) || '',
+  );
   const [accountType, setAccountType] = useState<AccountType>(
     profile?.accountType || 'freelancer',
   );
@@ -103,7 +105,7 @@ export function ProfileView({
       });
       setMessage('Freelancer profile saved and synced to shared client cards.');
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSaving(false);
     }
@@ -115,7 +117,7 @@ export function ProfileView({
     try {
       await switchPortalRole('client');
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
       setSwitchingRole(false);
     }
   };
@@ -444,7 +446,7 @@ export function ProfileView({
                       addSkill();
                     }
                   }}
-                  placeholder="Add a skill (e.g. TypeScript, Figma, Firebase) and press Enter"
+                  placeholder="Add a skill (e.g. TypeScript, Figma, Supabase) and press Enter"
                   className="cf-glass-input flex-1 rounded-xl px-3.5 py-2 text-sm text-white placeholder:text-slate-400"
                 />
                 <button

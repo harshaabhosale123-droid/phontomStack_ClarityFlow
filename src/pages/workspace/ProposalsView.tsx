@@ -2,12 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { Download, FileText, Loader2, Mail, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { requestProposalDraft } from '../../lib/aiClient';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   deleteProposal,
-  formatFirestoreDate,
+  formatSupabaseDate,
   saveProposal,
-} from '../../lib/firestoreService';
+} from '../../lib/supabaseService';
 import { exportProposalPdf } from '../../lib/pdfExport';
 import type {
   AnalysisRecord,
@@ -162,7 +162,7 @@ export function ProposalsView({
         'Structured proposal copy drafted from confirmed scope. Please enter and confirm your price, payment terms, and timeline below.',
       );
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setDraftingAi(false);
     }
@@ -194,9 +194,9 @@ export function ProposalsView({
       });
       setEditingProposalId(saved.proposalId);
       await onRefresh();
-      setMessage('Proposal saved to Firestore.');
+      setMessage('Proposal saved to Supabase.');
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSaving(false);
     }
@@ -311,7 +311,7 @@ export function ProposalsView({
                       >
                         <div className="text-xs font-semibold text-white truncate">{pr.title}</div>
                         <div className="text-[11px] text-[#AAB9CC]">
-                          {pr.price || 'Price TBD'} · {formatFirestoreDate(pr.updatedAt)}
+                          {pr.price || 'Price TBD'} · {formatSupabaseDate(pr.updatedAt)}
                         </div>
                       </button>
                       <div className="flex items-center gap-1.5 shrink-0">

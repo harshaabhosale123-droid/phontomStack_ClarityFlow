@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { requestBriefAnalysis } from '../../lib/aiClient';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
-import { createAnalysis, createProject, updateProject } from '../../lib/firestoreService';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
+import { createAnalysis, createProject, updateProject } from '../../lib/supabaseService';
 import type { AnalysisRecord, ProjectRecord } from '../../shared/types';
 import {
   deliverableTone,
@@ -138,7 +138,7 @@ export function NewAnalysisView({
       setLatestSaved(saved);
       await onRefresh();
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setAnalyzing(false);
     }
@@ -399,7 +399,7 @@ export function NewAnalysisView({
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-[#42DDF2] text-xs font-semibold">
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Analysis Saved to Firestore</span>
+                <span>Analysis Saved to Supabase</span>
               </div>
               <h3 className="text-lg font-bold text-white">Project Overview</h3>
               <p className="text-sm text-[#AAB9CC]">{sa.projectOverview.summary}</p>

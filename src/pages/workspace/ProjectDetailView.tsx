@@ -12,12 +12,12 @@ import {
   User,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   createIntakeLinkRecord,
-  formatFirestoreDate,
+  formatSupabaseDate,
   revokeIntakeLink,
-} from '../../lib/firestoreService';
+} from '../../lib/supabaseService';
 import type {
   AnalysisRecord,
   ChangeRequestRecord,
@@ -98,11 +98,11 @@ export function ProjectDetailView({
         expiresInDays,
       );
       setGeneratedTokenNotice(
-        `256-bit high-entropy token generated (expires in ${expiresInDays} days; only SHA-256 hash persisted). Token preview: ${rawToken.slice(0, 12)}... — Public submission remains explicitly disabled because Firebase Admin verification is unavailable.`,
+        `256-bit high-entropy token generated (expires in ${expiresInDays} days; only SHA-256 hash persisted). Token preview: ${rawToken.slice(0, 12)}... — Public submission remains explicitly disabled because Supabase service role verification is unavailable.`,
       );
       await onRefresh();
     } catch (err) {
-      setLinkError(formatFriendlyFirestoreError(err));
+      setLinkError(formatFriendlySupabaseError(err));
     } finally {
       setCreatingLink(false);
     }
@@ -238,7 +238,7 @@ export function ProjectDetailView({
               )}
               <div>
                 <div className="text-xs text-[#AAB9CC]">Created</div>
-                <div className="text-white">{formatFirestoreDate(project.createdAt)}</div>
+                <div className="text-white">{formatSupabaseDate(project.createdAt)}</div>
               </div>
             </div>
           </div>
@@ -374,7 +374,7 @@ export function ProjectDetailView({
                 <div key={chg.changeRequestId} className="cf-card-secondary rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-[#AAB9CC]">
-                      Submitted {formatFirestoreDate(chg.createdAt)}
+                      Submitted {formatSupabaseDate(chg.createdAt)}
                     </span>
                     <div className="flex items-center gap-2">
                       <StatusTag label={chg.status.toUpperCase()} tone="cyan" />
@@ -407,7 +407,7 @@ export function ProjectDetailView({
                 <FileCheck2 className="w-4 h-4 text-[#42DDF2] shrink-0" />
                 <span>
                   Brief analysis saved ({a.structuredAnalysis.requirements.length} requirements) on{' '}
-                  {formatFirestoreDate(a.createdAt)}
+                  {formatSupabaseDate(a.createdAt)}
                 </span>
               </div>
             ))}
@@ -416,7 +416,7 @@ export function ProjectDetailView({
                 <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
                 <span>
                   Approved Scope v{v.versionNumber} ({v.approvedScope.length} items) on{' '}
-                  {formatFirestoreDate(v.approvedAt)}
+                  {formatSupabaseDate(v.approvedAt)}
                 </span>
               </div>
             ))}
@@ -425,13 +425,13 @@ export function ProjectDetailView({
                 <ShieldAlert className="w-4 h-4 text-[#A18BFF] shrink-0" />
                 <span>
                   Scope Guard evaluation ({c.freelancerDecision}) on{' '}
-                  {formatFirestoreDate(c.createdAt)}
+                  {formatSupabaseDate(c.createdAt)}
                 </span>
               </div>
             ))}
             <div className="flex items-center gap-3 text-xs text-[#AAB9CC]">
               <Clock className="w-4 h-4 text-slate-400 shrink-0" />
-              <span>Project created on {formatFirestoreDate(project.createdAt)}</span>
+              <span>Project created on {formatSupabaseDate(project.createdAt)}</span>
             </div>
           </div>
         </div>
@@ -443,11 +443,11 @@ export function ProjectDetailView({
             <h3 className="text-base font-semibold text-white">Secure Shareable Intake Links</h3>
             <p className="text-xs text-[#AAB9CC] leading-relaxed">
               ClarityFlow stores only SHA-256 token hashes with expiry and revocation controls in
-              Firestore. External unauthenticated client submissions remain{' '}
+              Supabase. External unauthenticated client submissions remain{' '}
               <span className="text-amber-300 font-semibold">
-                Pending Server Service-Account Configuration
+                Pending Server Service-Role Configuration
               </span>{' '}
-              so private workspace records are never exposed through open public Firestore rules.
+              so private workspace records are never exposed through open public database policies.
             </p>
           </div>
 
@@ -509,7 +509,7 @@ export function ProjectDetailView({
                     </div>
                     <div className="font-mono-data text-[11px] text-[#AAB9CC] truncate mt-0.5">
                       SHA-256: {lnk.tokenHash.slice(0, 24)}... · Expires{' '}
-                      {formatFirestoreDate(lnk.expiresAt)}
+                      {formatSupabaseDate(lnk.expiresAt)}
                     </div>
                   </div>
                   {!lnk.revoked && (

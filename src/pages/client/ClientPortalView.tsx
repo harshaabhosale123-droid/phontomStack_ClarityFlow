@@ -20,15 +20,15 @@ import { BrandMark } from '../../components/BrandMark';
 import { StatusTag } from '../../components/StatusTag';
 import { useAuth } from '../../context/AuthContext';
 import { requestMailDraft, sendServerMailDispatch } from '../../lib/aiClient';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   createMailDispatch,
-  formatFirestoreDate,
+  formatSupabaseDate,
   listClientMailDispatches,
   listClientSharedBriefs,
   markMailDispatchRead,
   submitClientBriefResponse,
-} from '../../lib/firestoreService';
+} from '../../lib/supabaseService';
 import type { MailDispatchRecord, SharedBriefRecord } from '../../shared/types';
 
 type ClientTab = 'briefs' | 'mail' | 'ai-helper' | 'profile';
@@ -38,7 +38,7 @@ export function ClientPortalView({
 }: {
   onBackHome: () => void;
 }) {
-  const { firebaseUser, profile, saveProfileSettings, switchPortalRole, logout } = useAuth();
+  const { user, profile, saveProfileSettings, switchPortalRole, logout } = useAuth();
 
   const [tab, setTab] = useState<ClientTab>('briefs');
   const [sharedBriefs, setSharedBriefs] = useState<SharedBriefRecord[]>([]);
@@ -75,7 +75,7 @@ export function ClientPortalView({
   const [location, setLocation] = useState(profile?.location || '');
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const clientEmail = (firebaseUser?.email || profile?.email || '').trim().toLowerCase();
+  const clientEmail = (user?.email || profile?.email || '').trim().toLowerCase();
 
   const loadClientData = async () => {
     if (!clientEmail) return;
@@ -93,7 +93,7 @@ export function ClientPortalView({
         setReplyShareId(briefRows[0].shareId);
       }
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setLoading(false);
     }
@@ -144,7 +144,7 @@ export function ClientPortalView({
             : 'Clarification answers saved to the project brief.',
       );
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSubmittingBrief(false);
     }
@@ -171,7 +171,7 @@ export function ClientPortalView({
       setReplySubject(draft.subject);
       setReplyBody(draft.body);
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setDraftingReply(false);
     }
@@ -181,7 +181,7 @@ export function ClientPortalView({
     e.preventDefault();
     const targetBrief =
       sharedBriefs.find((b) => b.shareId === replyShareId) || sharedBriefs[0] || null;
-    if (!targetBrief || !firebaseUser) return;
+    if (!targetBrief || !user) return;
     if (!replySubject.trim() || !replyBody.trim()) {
       setError('Please enter both a subject and reply message.');
       return;
@@ -202,7 +202,7 @@ export function ClientPortalView({
         freelancerUid: targetBrief.freelancerUid,
         projectId: targetBrief.projectId,
         shareId: targetBrief.shareId,
-        senderUid: firebaseUser.uid,
+        senderUid: user.id,
         senderName: clientName || profile?.fullName || targetBrief.clientName,
         senderRole: 'client',
         recipientEmail: clientEmail,
@@ -219,7 +219,7 @@ export function ClientPortalView({
       await loadClientData();
       setNotice(`Reply delivered to ${targetBrief.freelancerName}'s ClarityFlow Inbox.`);
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSendingReply(false);
     }
@@ -268,7 +268,7 @@ export function ClientPortalView({
       });
       setNotice('Client profile saved.');
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSavingProfile(false);
     }
@@ -485,7 +485,7 @@ export function ClientPortalView({
                           Freelancer: <span className="text-white">{sb.freelancerName}</span>
                         </div>
                         <div className="text-[11px] text-[#AAB9CC]">
-                          Updated {formatFirestoreDate(sb.updatedAt)}
+                          Updated {formatSupabaseDate(sb.updatedAt)}
                         </div>
                       </button>
                     ))}
@@ -716,7 +716,7 @@ export function ClientPortalView({
                               tone={isClientMsg ? 'purple' : 'cyan'}
                             />
                             <span className="text-[11px] text-[#AAB9CC]">
-                              {formatFirestoreDate(m.createdAt)}
+                              {formatSupabaseDate(m.createdAt)}
                             </span>
                           </div>
                           <div className="text-sm font-semibold text-white">{m.subject}</div>

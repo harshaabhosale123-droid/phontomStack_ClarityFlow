@@ -14,13 +14,13 @@ import {
 import { motion } from 'motion/react';
 import { StatusTag } from '../../components/StatusTag';
 import { requestMailDraft, sendServerMailDispatch } from '../../lib/aiClient';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   createMailDispatch,
-  formatFirestoreDate,
+  formatSupabaseDate,
   markMailDispatchRead,
   shareBriefToClientPortal,
-} from '../../lib/firestoreService';
+} from '../../lib/supabaseService';
 import type {
   AnalysisRecord,
   MailCategory,
@@ -144,7 +144,7 @@ export function MailView({
         'AI email draft generated from verified brief facts. Review before dispatching.',
       );
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setDrafting(false);
     }
@@ -248,7 +248,7 @@ export function MailView({
         `${dispatchRes.message}${shareBriefToo ? ' Shared brief snapshot updated for Client Portal login.' : ''}`,
       );
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSending(false);
     }
@@ -538,7 +538,7 @@ export function MailView({
                             />
                           </div>
                           <span className="text-[11px] text-[#AAB9CC]">
-                            {formatFirestoreDate(m.createdAt)}
+                            {formatSupabaseDate(m.createdAt)}
                           </span>
                         </div>
 

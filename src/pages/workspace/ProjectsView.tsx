@@ -10,15 +10,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   createProject,
   deleteProjectCascade,
-  formatFirestoreDate,
+  formatSupabaseDate,
   inspectProjectDependencies,
   type ProjectDependencySummary,
   updateProject,
-} from '../../lib/firestoreService';
+} from '../../lib/supabaseService';
 import type { AnalysisRecord, ClientRecord, ProjectRecord, ProjectStatus } from '../../shared/types';
 import { projectStatusTone, StatusTag } from '../../components/StatusTag';
 
@@ -138,7 +138,7 @@ export function ProjectsView({
       await onRefresh();
       setShowForm(false);
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSaving(false);
     }
@@ -152,7 +152,7 @@ export function ProjectsView({
       });
       await onRefresh();
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     }
   };
 
@@ -165,7 +165,7 @@ export function ProjectsView({
       const summary = await inspectProjectDependencies(ownerUid, projectId);
       setDeleteSummary(summary);
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
       setConfirmDeleteId(null);
     } finally {
       setLoadingDependencies(false);
@@ -181,7 +181,7 @@ export function ProjectsView({
       setDeleteSummary(null);
       await onRefresh();
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSaving(false);
     }
@@ -381,7 +381,7 @@ export function ProjectsView({
           <h3 className="text-base font-semibold text-white">No matching projects</h3>
           <p className="text-sm text-[#AAB9CC] max-w-md mx-auto">
             Create a project to keep requirements, analysis versions, scope baselines, and proposals
-            organized in Firestore.
+            organized in Supabase.
           </p>
         </div>
       ) : (
@@ -409,7 +409,7 @@ export function ProjectsView({
                       Client: {project.clientName}
                       {project.clientEmail ? ` (${project.clientEmail})` : ''} · {analysisCount}{' '}
                       {analysisCount === 1 ? 'analysis' : 'analyses'} · Updated{' '}
-                      {formatFirestoreDate(project.updatedAt)}
+                      {formatSupabaseDate(project.updatedAt)}
                     </div>
                   </div>
 

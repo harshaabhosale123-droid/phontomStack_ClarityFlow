@@ -183,7 +183,7 @@ export const SERVICE_CATALOG: ServiceCatalogItem[] = [
       'Never invents change-order pricing or deadline extensions.',
     ],
     deliverables: [
-      'Change request audit log in Firestore',
+      'Change request audit log in Supabase',
       'Verbatim new-request quotation checks',
       'Versioned Scope History (v1, v2, ...)',
     ],
@@ -500,7 +500,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     id: 'faq-4',
     question: 'Is my client data or Gemini API key exposed in the browser?',
     answer:
-      'No. All Gemini calls run strictly on the Node.js server using your server-side Gemini API key secret, protected by Firebase ID token verification. Private Firestore records are restricted to your authenticated UID.',
+      'No. All Gemini calls run strictly on the Node.js server using your server-side Gemini API key secret, protected by Supabase JWT verification. Private PostgreSQL records are protected with Row Level Security (RLS) restricted to your authenticated user ID.',
   },
   {
     id: 'faq-5',
@@ -539,6 +539,6 @@ export const EXPERTISE_PILLARS = [
     title: 'Zero-Trust Data Isolation',
     role: 'Security & Server Architecture',
     description:
-      'Restricts Firestore collections to verified owners and isolates Gemini execution on authenticated Node endpoints.',
+      'Enforces Supabase Row Level Security for verified owners and isolates Gemini execution on authenticated Node endpoints.',
   },
 ];

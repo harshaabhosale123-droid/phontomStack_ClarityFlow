@@ -1,67 +1,31 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { createClient } from '@supabase/supabase-js';
 import type { NextFunction, Request, Response } from 'express';
 
-interface FirebaseConfigFile {
-  projectId?: string;
-}
-
-function loadProjectId(): string {
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as FirebaseConfigFile;
-      if (parsed.projectId) return parsed.projectId;
-    }
-  } catch {
-    // Fall through to env fallback
-  }
-  return process.env.FIREBASE_PROJECT_ID || '';
-}
-
-const GOOGLE_CERTS_URL =
-  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
-
-let cachedCerts: Record<string, string> = {};
-let certsExpiresAt = 0;
-
-async function fetchGoogleCerts(): Promise<Record<string, string>> {
-  const now = Date.now();
-  if (now < certsExpiresAt && Object.keys(cachedCerts).length > 0) {
-    return cachedCerts;
-  }
-
-  const response = await fetch(GOOGLE_CERTS_URL);
-  if (!response.ok) {
-    throw new Error(`Failed to load Firebase public certificates (${response.status})`);
-  }
-
-  const cacheControl = response.headers.get('cache-control') || '';
-  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
-  const maxAgeSeconds = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
-
-  cachedCerts = (await response.json()) as Record<string, string>;
-  certsExpiresAt = now + maxAgeSeconds * 1000;
-  return cachedCerts;
-}
-
-function base64UrlDecode(segment: string): Buffer {
-  const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
-  return Buffer.from(padded, 'base64');
-}
-
-export interface VerifiedFirebaseUser {
+export interface VerifiedAuthUser {
   uid: string;
   email?: string;
   emailVerified: boolean;
 }
 
-export async function verifyFirebaseIdToken(token: string): Promise<VerifiedFirebaseUser> {
-  const projectId = loadProjectId();
-  if (!projectId) {
-    throw new Error('Firebase project ID is not configured on the server.');
+export interface AuthenticatedRequest extends Request {
+  authUser?: VerifiedAuthUser;
+}
+
+function getSupabaseServerConfig(): { url: string; apiKey: string } {
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const apiKey = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+  return { url, apiKey };
+}
+
+export async function verifySupabaseAccessToken(token: string): Promise<VerifiedAuthUser> {
+  const { url, apiKey } = getSupabaseServerConfig();
+  if (!url || !apiKey) {
+    throw new Error('Supabase URL or API key is not configured on the server.');
   }
 
   const parts = token.split('.');
@@ -69,69 +33,30 @@ export async function verifyFirebaseIdToken(token: string): Promise<VerifiedFire
     throw new Error('Malformed authentication token.');
   }
 
-  const [headerB64, payloadB64, signatureB64] = parts;
-  const header = JSON.parse(base64UrlDecode(headerB64).toString('utf8')) as {
-    alg?: string;
-    kid?: string;
-  };
-  const payload = JSON.parse(base64UrlDecode(payloadB64).toString('utf8')) as {
-    aud?: string;
-    iss?: string;
-    sub?: string;
-    exp?: number;
-    iat?: number;
-    email?: string;
-    email_verified?: boolean;
-  };
+  const client = createClient(url, apiKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
 
-  if (header.alg !== 'RS256' || !header.kid) {
-    throw new Error('Unsupported token signing algorithm.');
+  const { data, error } = await client.auth.getUser(token);
+  if (error || !data.user) {
+    throw new Error(error?.message || 'Invalid or expired authentication session.');
   }
 
-  const certs = await fetchGoogleCerts();
-  const certPem = certs[header.kid];
-  if (!certPem) {
-    throw new Error('Token signing certificate could not be matched.');
-  }
-
-  const verifier = crypto.createVerify('RSA-SHA256');
-  verifier.update(`${headerB64}.${payloadB64}`);
-  verifier.end();
-
-  const signatureValid = verifier.verify(certPem, base64UrlDecode(signatureB64));
-  if (!signatureValid) {
-    throw new Error('Invalid authentication token signature.');
-  }
-
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  if (!payload.exp || payload.exp <= nowSeconds) {
-    throw new Error('Authentication session has expired.');
-  }
-  if (!payload.iat || payload.iat > nowSeconds + 300) {
-    throw new Error('Authentication token issued-at time is invalid.');
-  }
-  if (payload.aud !== projectId) {
-    throw new Error('Authentication token audience mismatch.');
-  }
-  if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
-    throw new Error('Authentication token issuer mismatch.');
-  }
-  if (!payload.sub || typeof payload.sub !== 'string' || payload.sub.length > 128) {
-    throw new Error('Authentication token subject is missing.');
-  }
+  const user = data.user;
+  const emailVerified = Boolean(user.email_confirmed_at || user.confirmed_at);
 
   return {
-    uid: payload.sub,
-    email: payload.email,
-    emailVerified: Boolean(payload.email_verified),
+    uid: user.id,
+    email: user.email,
+    emailVerified,
   };
 }
 
-export interface AuthenticatedRequest extends Request {
-  firebaseUser?: VerifiedFirebaseUser;
-}
-
-export async function requireFirebaseAuth(
+export async function requireSupabaseAuth(
   req: AuthenticatedRequest,
   res: Response,
   next: NextFunction,
@@ -149,14 +74,14 @@ export async function requireFirebaseAuth(
   }
 
   try {
-    const user = await verifyFirebaseIdToken(token);
+    const user = await verifySupabaseAccessToken(token);
     if (!user.emailVerified) {
       res.status(403).json({
         error: 'Please verify your email address before running AI analysis.',
       });
       return;
     }
-    req.firebaseUser = user;
+    req.authUser = user;
     next();
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Invalid authentication session.';

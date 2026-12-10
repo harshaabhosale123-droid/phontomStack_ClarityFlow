@@ -9,7 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { formatFirestoreDate } from '../../lib/firestoreService';
+import { formatSupabaseDate } from '../../lib/supabaseService';
 import type {
   AnalysisRecord,
   ChangeRequestRecord,
@@ -99,7 +99,7 @@ export function OverviewView({
             Welcome back, {userName}
           </h2>
           <p className="text-sm text-[#AAB9CC] max-w-2xl">
-            Every metric below reflects your live Firestore workspace. Analyze new client briefs,
+            Every metric below reflects your live Supabase workspace. Analyze new client briefs,
             confirm evidence, dispatch client mail, and protect approved scope baselines.
           </p>
         </div>
@@ -131,7 +131,7 @@ export function OverviewView({
         </div>
       </motion.div>
 
-      {/* Real Firestore Counts */}
+      {/* Real Supabase Counts */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {stats.map((stat, idx) => {
           const Icon = stat.icon;
@@ -198,7 +198,7 @@ export function OverviewView({
                       {project.projectName}
                     </div>
                     <div className="text-xs text-[#AAB9CC] truncate">
-                      {project.clientName} · {formatFirestoreDate(project.updatedAt)}
+                      {project.clientName} · {formatSupabaseDate(project.updatedAt)}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -259,7 +259,7 @@ export function OverviewView({
                         {project?.projectName || 'Project Brief'}
                       </span>
                       <span className="text-xs text-[#AAB9CC] shrink-0">
-                        {formatFirestoreDate(analysis.createdAt)}
+                        {formatSupabaseDate(analysis.createdAt)}
                       </span>
                     </div>
                     <div className="text-xs text-[#AAB9CC] font-mono-data">

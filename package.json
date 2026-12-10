@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "clarityflow",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"
@@ -9,24 +9,21 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.js",
-    "start": "NODE_ENV=production node server.js",
+    "start": "node server.js",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "node -e \"import('node:fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true});})\"",
     "lint": "tsc --noEmit",
-    "lint:rules": "eslint firestore.rules",
-    "test": "vitest run tests/analysisEngine.test.ts tests/serverRoutes.test.ts",
-    "test:rules": "firebase emulators:exec --only firestore \"npx vitest run tests/firestoreRules.test.ts\""
+    "test": "vitest run tests/analysisEngine.test.ts tests/serverRoutes.test.ts"
   },
   "dependencies": {
-    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^3.8.0",
+    "@supabase/supabase-js": "^2.49.4",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
     "eslint": "^10.16.0",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.5",
-    "firebase": "^13.4.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
@@ -37,7 +34,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^6.0.0",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",

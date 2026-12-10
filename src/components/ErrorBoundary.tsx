@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { formatFriendlyFirestoreError } from '../lib/firestoreError';
+import { formatFriendlySupabaseError } from '../lib/supabaseError';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -19,7 +19,7 @@ export class ErrorBoundary extends React.Component<
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      message: formatFriendlyFirestoreError(error),
+      message: formatFriendlySupabaseError(error),
     };
   }
 

@@ -7,16 +7,18 @@ import {
   Server,
   UserCircle2,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { getSupabaseUserDisplayName, useAuth } from '../../context/AuthContext';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import { SAAS_PLANS } from '../../shared/plans';
 import type { AccountType } from '../../shared/types';
 import { StatusTag } from '../../components/StatusTag';
 
 export function SettingsView({ onOpenProfile }: { onOpenProfile?: () => void }) {
-  const { profile, firebaseUser, saveProfileSettings, switchPortalRole, logout } = useAuth();
+  const { profile, user, saveProfileSettings, switchPortalRole, logout } = useAuth();
 
-  const [fullName, setFullName] = useState(profile?.fullName || firebaseUser?.displayName || '');
+  const [fullName, setFullName] = useState(
+    profile?.fullName || getSupabaseUserDisplayName(user) || '',
+  );
   const [accountType, setAccountType] = useState<AccountType>(profile?.accountType || 'freelancer');
   const [profileImage, setProfileImage] = useState(profile?.profileImage || '');
   const [saving, setSaving] = useState(false);
@@ -60,9 +62,9 @@ export function SettingsView({ onOpenProfile }: { onOpenProfile?: () => void }) 
         accountType,
         profileImage: profileImage.trim(),
       });
-      setMessage('Account settings saved to Firestore.');
+      setMessage('Account settings saved to Supabase.');
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSaving(false);
     }
@@ -148,7 +150,7 @@ export function SettingsView({ onOpenProfile }: { onOpenProfile?: () => void }) 
             <input
               type="email"
               disabled
-              value={firebaseUser?.email || ''}
+              value={user?.email || ''}
               className="w-full rounded-xl bg-[#071321]/60 border border-white/10 px-3.5 py-2 text-sm text-[#AAB9CC]"
             />
           </div>

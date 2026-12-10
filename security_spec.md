@@ -1,24 +1,10 @@
-# ClarityFlow Firestore Security Specification
+# ClarityFlow Supabase Security Specification
 
 ## 1. Data Invariants
-1. Every document in `users`, `clients`, `projects`, `analyses`, `scopeVersions`, `changeRequests`, `proposals`, and `intakeLinks` is strictly private to a single authenticated and email-verified owner (`ownerUid == request.auth.uid`, or `userId == request.auth.uid` for `users`).
-2. Child records (`analyses`, `scopeVersions`, `changeRequests`, `proposals`, `intakeLinks`) cannot be created without an existing parent document in `/projects/{projectId}` owned by the same `request.auth.uid`.
-3. `ownerUid`, `projectId`, `createdAt`, and document IDs are immutable after creation.
-4. `createdAt` and `updatedAt` must equal `request.time` on creation/update respectively.
-5. `users` cannot escalate `plan` directly to paid tiers via arbitrary fields; `users` update only allows `fullName`, `profileImage`, `accountType`, and `updatedAt` (plan stays locked on client writes until billing integration is added).
-6. All list queries must enforce `resource.data.ownerUid == request.auth.uid` on the server via security rules.
-7. Default-deny catch-all blocks all unmapped paths (including `/test/connection`).
-
-## 2. Adversarial "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
-1. Unauthenticated read or list on `/projects`.
-2. Unverified email user (`email_verified == false`) attempting to create `/projects/{id}`.
-3. Cross-user read: User A calling `get` on User B's `/projects/{id}` or `/clients/{id}`.
-4. Cross-user list query without `where('ownerUid', '==', uid)` or querying another user's `ownerUid`.
-5. Identity spoofing on create: User A creating `/projects/{id}` with `ownerUid: UserB`.
-6. Ownership hijack on update: User A updating `/projects/{id}` to change `ownerUid` to `UserB`.
-7. Orphaned analysis creation: User A creating `/analyses/{id}` referencing a `projectId` owned by `UserB` or a nonexistent `projectId`.
-8. Shadow field injection: Adding an undeclared ghost key like `isAdmin: true` or `autoApproved: true` to `/users/{uid}` or `/changeRequests/{id}`.
-9. Path ID poisoning: Creating a document with an oversized or invalid ID (`../../etc` or > 128 chars).
-10. Timestamp forgery: Setting `createdAt` or `updatedAt` to a client-supplied past/future timestamp instead of `request.time`.
-11. Terminal state tampering: Updating `scopeVersions` after `approvalStatus` is `'superseded'`, or altering `approvedScope` items on an already-approved immutable `scopeVersions` record.
-12. Unbounded string / array DoS: Submitting a 100KB `projectName` or an array exceeding bounded `.size()` limits.
+1. Every row in `users`, `clients`, `projects`, `analyses`, `scope_versions`, `change_requests`, `proposals`, and `intake_links` is strictly private to a single authenticated and email-verified owner (`owner_uid = auth.uid()`, or `uid = auth.uid()` for `users`) via PostgreSQL Row Level Security (RLS).
+2. Child records (`analyses`, `scope_versions`, `change_requests`, `proposals`, `intake_links`) reference `public.projects(project_id) ON DELETE CASCADE` and cannot be inserted without an existing parent project owned by `auth.uid()`.
+3. `owner_uid`, `uid`, `email`, `plan`, and `created_at` are immutable after creation (enforced via `BEFORE UPDATE` triggers).
+4. `users` cannot escalate `plan` directly to paid tiers via client writes (`plan` stays locked at `'starter'` until billing integration is added).
+5. `shared_client_briefs` and `mail_dispatches` restrict access to the owning freelancer (`freelancer_uid = auth.uid()`) or the matched email-verified client (`lower(client_email) = public.current_user_email()`), and triggers prevent clients from modifying freelancer-owned scope fields.
+6. `approve_new_scope_version` runs inside a PostgreSQL transaction with row-level locking (`SELECT ... FOR UPDATE`), optimistic version checks, and ownership validation.
+7. Server-side AI and mail endpoints (`/api/ai/*`, `/api/mail/send`) verify Supabase JWTs via `requireSupabaseAuth` and reject unverified email accounts with HTTP 403.

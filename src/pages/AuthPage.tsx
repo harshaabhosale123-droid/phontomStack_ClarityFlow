@@ -24,8 +24,10 @@ export function AuthPage({
   initialRole?: PortalRole;
 }) {
   const {
-    firebaseUser,
+    user,
     emailVerified,
+    pendingVerificationEmail,
+    supabaseConfigured,
     loginWithGoogle,
     loginWithEmail,
     registerWithEmail,
@@ -83,8 +85,9 @@ export function AuthPage({
     }
   };
 
-  // If signed in with Email/Password but email is not yet verified
-  if (firebaseUser && !emailVerified) {
+  // If signed in or registered with Email/Password and email is not yet verified
+  if ((user && !emailVerified) || pendingVerificationEmail) {
+    const verificationEmail = user?.email || pendingVerificationEmail || email;
     return (
       <div className="min-h-screen bg-[#071321] text-white flex items-center justify-center p-4">
         <motion.div
@@ -100,13 +103,20 @@ export function AuthPage({
 
           <p className="text-sm text-[#AAB9CC] leading-relaxed">
             Your ClarityFlow {portalRole === 'client' ? 'Client Portal' : 'Freelancer'} account (
-            <span className="text-white">{firebaseUser.email}</span>) must have a verified email
-            address before accessing Firestore records.
+            <span className="text-white">{verificationEmail}</span>) must have a verified email
+            address before accessing Supabase workspace records.
           </p>
 
           {infoMessage && (
             <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2]">
               {infoMessage}
+            </div>
+          )}
+
+          {!supabaseConfigured && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 leading-relaxed">
+              Supabase environment variables (<code className="text-white">VITE_SUPABASE_URL</code>{' '}
+              and <code className="text-white">VITE_SUPABASE_ANON_KEY</code>) are not configured yet.
             </div>
           )}
 
@@ -369,6 +379,13 @@ export function AuthPage({
                 <div className="flex-grow border-t border-slate-400/20" />
               </div>
             </>
+          )}
+
+          {!supabaseConfigured && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 leading-relaxed">
+              Supabase environment variables (<code className="text-white">VITE_SUPABASE_URL</code>{' '}
+              and <code className="text-white">VITE_SUPABASE_ANON_KEY</code>) are not configured yet.
+            </div>
           )}
 
           {authError && (

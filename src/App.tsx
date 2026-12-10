@@ -3,8 +3,13 @@ import { Loader2, Mail } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkspaceShell, type WorkspaceSection } from './components/WorkspaceShell';
-import { AuthProvider, useAuth } from './context/AuthContext';
-import { formatFriendlyFirestoreError } from './lib/firestoreError';
+import {
+  AuthProvider,
+  consumeOAuthPendingFlag,
+  getSupabaseUserDisplayName,
+  useAuth,
+} from './context/AuthContext';
+import { formatFriendlySupabaseError } from './lib/supabaseError';
 import {
   listAnalyses,
   listChangeRequests,
@@ -15,7 +20,7 @@ import {
   listProjects,
   listProposals,
   listScopeVersions,
-} from './lib/firestoreService';
+} from './lib/supabaseService';
 import { AuthPage } from './pages/AuthPage';
 import { LandingPage } from './pages/LandingPage';
 import { ClientPortalView } from './pages/client/ClientPortalView';
@@ -61,7 +66,7 @@ type PublicContentRoute =
   | { kind: 'style-guide' };
 
 function ClarityFlowAppContent() {
-  const { firebaseUser, profile, authReady, emailVerified, logout } = useAuth();
+  const { user, profile, authReady, emailVerified, logout } = useAuth();
 
   const [route, setRoute] = useState<TopRoute>(() =>
     window.location.hash === '#workspace' ? 'workspace' : 'landing',
@@ -86,15 +91,15 @@ function ClarityFlowAppContent() {
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
-  const isAuthenticatedAndVerified = Boolean(firebaseUser && emailVerified);
+  const isAuthenticatedAndVerified = Boolean(user && emailVerified);
   const isClientPortal = profile?.portalRole === 'client';
 
   const loadWorkspaceData = useCallback(async () => {
-    if (!firebaseUser || !emailVerified || isClientPortal) return;
+    if (!user || !emailVerified || isClientPortal) return;
     setDataLoading(true);
     setDataError(null);
     try {
-      const uid = firebaseUser.uid;
+      const uid = user.id;
       const [prjs, clis, anls, scps, chgs, prps, lnks, shbs, mails] = await Promise.all([
         listProjects(uid),
         listClients(uid),
@@ -116,18 +121,19 @@ function ClarityFlowAppContent() {
       setSharedBriefs(shbs);
       setMailDispatches(mails);
     } catch (err) {
-      setDataError(formatFriendlyFirestoreError(err));
+      setDataError(formatFriendlySupabaseError(err));
     } finally {
       setDataLoading(false);
     }
-  }, [firebaseUser, emailVerified, isClientPortal]);
+  }, [user, emailVerified, isClientPortal]);
 
   useEffect(() => {
     if (authReady && isAuthenticatedAndVerified) {
       if (!isClientPortal) {
         void loadWorkspaceData();
       }
-      if (route === 'auth') {
+      const cameFromOAuth = consumeOAuthPendingFlag();
+      if (route === 'auth' || cameFromOAuth) {
         setRoute('workspace');
         window.location.hash = 'workspace';
       }
@@ -254,8 +260,8 @@ function ClarityFlowAppContent() {
     );
   }
 
-  const userName = profile?.fullName || firebaseUser?.displayName || 'Freelancer';
-  const userEmail = firebaseUser?.email || '';
+  const userName = profile?.fullName || getSupabaseUserDisplayName(user) || 'Freelancer';
+  const userEmail = user?.email || '';
   const unreadClientReplies = mailDispatches.filter(
     (m) => m.senderRole === 'client' && m.status === 'sent',
   ).length;
@@ -384,7 +390,7 @@ function ClarityFlowAppContent() {
           {activeSection === 'projects' &&
             (detailProject ? (
               <ProjectDetailView
-                ownerUid={firebaseUser!.uid}
+                ownerUid={user!.id}
                 project={detailProject}
                 analyses={analyses}
                 scopeVersions={scopeVersions}
@@ -411,7 +417,7 @@ function ClarityFlowAppContent() {
               />
             ) : (
               <ProjectsView
-                ownerUid={firebaseUser!.uid}
+                ownerUid={user!.id}
                 projects={projects}
                 clients={clients}
                 analyses={analyses}
@@ -427,7 +433,7 @@ function ClarityFlowAppContent() {
 
           {activeSection === 'clients' && (
             <ClientsView
-              ownerUid={firebaseUser!.uid}
+              ownerUid={user!.id}
               clients={clients}
               projects={projects}
               onRefresh={loadWorkspaceData}
@@ -437,7 +443,7 @@ function ClarityFlowAppContent() {
 
           {activeSection === 'new-analysis' && (
             <NewAnalysisView
-              ownerUid={firebaseUser!.uid}
+              ownerUid={user!.id}
               projects={projects}
               initialProjectId={focusedProjectId}
               onRefresh={loadWorkspaceData}
@@ -450,7 +456,7 @@ function ClarityFlowAppContent() {
 
           {activeSection === 'briefs' && (
             <ProjectBriefsView
-              ownerUid={firebaseUser!.uid}
+              ownerUid={user!.id}
               projects={projects}
               analyses={analyses}
               scopeVersions={scopeVersions}
@@ -462,7 +468,7 @@ function ClarityFlowAppContent() {
 
           {activeSection === 'scope-guard' && (
             <ScopeGuardView
-              ownerUid={firebaseUser!.uid}
+              ownerUid={user!.id}
               projects={projects}
               scopeVersions={scopeVersions}
               changeRequests={changeRequests}
@@ -477,7 +483,7 @@ function ClarityFlowAppContent() {
 
           {activeSection === 'proposals' && (
             <ProposalsView
-              ownerUid={firebaseUser!.uid}
+              ownerUid={user!.id}
               projects={projects}
               analyses={analyses}
               scopeVersions={scopeVersions}
@@ -490,7 +496,7 @@ function ClarityFlowAppContent() {
 
           {activeSection === 'mail' && (
             <MailView
-              ownerUid={firebaseUser!.uid}
+              ownerUid={user!.id}
               profile={profile}
               projects={projects}
               analyses={analyses}

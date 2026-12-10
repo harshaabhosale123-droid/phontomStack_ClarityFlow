@@ -2,8 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
-import { requireFirebaseAuth, type AuthenticatedRequest } from './server/auth.ts';
+import { requireSupabaseAuth, type AuthenticatedRequest } from './server/auth.ts';
 import {
   analyzeProjectBrief,
   draftCoordinationEmail,
@@ -21,7 +22,7 @@ import {
   SendMailRequestSchema,
 } from './src/shared/schemas.ts';
 
-export async function createApp() {
+export async function createApp(httpServer?: http.Server) {
   const app = express();
   app.set('trust proxy', 1);
 
@@ -41,11 +42,23 @@ export async function createApp() {
     message: { error: 'Too many AI analysis requests. Please wait a few minutes and try again.' },
   });
 
+  const supabaseUrlConfigured = Boolean(
+    (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)?.trim(),
+  );
+  const supabaseKeyConfigured = Boolean(
+    (
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY
+    )?.trim(),
+  );
+
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       service: 'ClarityFlow API',
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      supabaseConfigured: supabaseUrlConfigured && supabaseKeyConfigured,
       model: getConfiguredModel(),
     });
   });
@@ -98,18 +111,17 @@ export async function createApp() {
     });
   });
 
-  const isFirebaseAdminConfigured = Boolean(
-    process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim() ||
-      process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim(),
+  const isSupabaseServiceRoleConfigured = Boolean(
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() && supabaseUrlConfigured,
   );
 
   app.get('/api/public/intake/status', (_req, res) => {
     res.json({
       ok: true,
       publicSubmissionEnabled: false,
-      reason: isFirebaseAdminConfigured
+      reason: isSupabaseServiceRoleConfigured
         ? 'Public intake token endpoint is disabled pending server-side token verification handler.'
-        : 'Public intake submission is disabled because Firebase Admin service account configuration is unavailable.',
+        : 'Public intake submission is disabled because Supabase service role configuration is unavailable.',
     });
   });
 
@@ -118,7 +130,7 @@ export async function createApp() {
       ok: false,
       enabled: false,
       error:
-        'Public client intake submission is explicitly disabled because Firebase Admin service account verification is unavailable on this server.',
+        'Public client intake submission is explicitly disabled because Supabase service role token verification is unavailable on this server.',
     });
   });
 
@@ -152,7 +164,7 @@ export async function createApp() {
         err instanceof Error ? err.message : 'Unable to complete coordination chat response.';
       const safeClientMessage =
         status === 503
-          ? 'Server Gemini API key is not configured in Settings > Secrets.'
+          ? 'Server Gemini API key is not configured in environment secrets.'
           : rawMessage;
       res.status(status).json({ error: safeClientMessage });
     }
@@ -161,7 +173,7 @@ export async function createApp() {
   app.post(
     '/api/ai/analyze-brief',
     aiLimiter,
-    requireFirebaseAuth,
+    requireSupabaseAuth,
     async (req: AuthenticatedRequest, res) => {
       const parsed = AnalyzeBriefRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -191,7 +203,7 @@ export async function createApp() {
   app.post(
     '/api/ai/scope-guard',
     aiLimiter,
-    requireFirebaseAuth,
+    requireSupabaseAuth,
     async (req: AuthenticatedRequest, res) => {
       const parsed = ScopeGuardRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -222,7 +234,7 @@ export async function createApp() {
   app.post(
     '/api/ai/draft-proposal',
     aiLimiter,
-    requireFirebaseAuth,
+    requireSupabaseAuth,
     async (req: AuthenticatedRequest, res) => {
       const parsed = DraftProposalRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -247,7 +259,7 @@ export async function createApp() {
   app.post(
     '/api/ai/draft-mail',
     aiLimiter,
-    requireFirebaseAuth,
+    requireSupabaseAuth,
     async (req: AuthenticatedRequest, res) => {
       const parsed = DraftMailRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -272,7 +284,7 @@ export async function createApp() {
   app.post(
     '/api/mail/send',
     aiLimiter,
-    requireFirebaseAuth,
+    requireSupabaseAuth,
     async (req: AuthenticatedRequest, res) => {
       const parsed = SendMailRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -331,14 +343,27 @@ export async function createApp() {
     },
   );
 
-  if (process.env.NODE_ENV !== 'production') {
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
+  const isVercel = Boolean(process.env.VERCEL);
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    isVercel ||
+    Boolean(process.argv[1]?.endsWith('server.js'));
+
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: httpServer ? { server: httpServer } : true,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (!isVercel) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
@@ -356,13 +381,16 @@ export async function createApp() {
 
 const isMainModule =
   !process.env.VITEST &&
+  !process.env.VERCEL &&
   (process.argv[1]?.endsWith('server.ts') || process.argv[1]?.endsWith('server.js'));
 
 if (isMainModule) {
   const port = Number(process.env.PORT) || 3000;
-  createApp()
+  const httpServer = http.createServer();
+  createApp(httpServer)
     .then((app) => {
-      app.listen(port, '0.0.0.0', () => {
+      httpServer.on('request', app);
+      httpServer.listen(port, '0.0.0.0', () => {
         console.log(`ClarityFlow server listening on http://0.0.0.0:${port}`);
       });
     })

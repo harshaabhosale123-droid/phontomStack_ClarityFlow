@@ -9,12 +9,12 @@ import {
   Save,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   approveNewScopeVersion,
-  formatFirestoreDate,
+  formatSupabaseDate,
   updateAnalysis,
-} from '../../lib/firestoreService';
+} from '../../lib/supabaseService';
 import { exportProjectBriefPdf } from '../../lib/pdfExport';
 import type {
   AnalysisRecord,
@@ -123,9 +123,9 @@ export function ProjectBriefsView({
         resolvedQuestionIds: resolvedIds,
       });
       await onRefresh();
-      setMessage('Brief edits, resolved questions, and internal notes saved to Firestore.');
+      setMessage('Brief edits, resolved questions, and internal notes saved to Supabase.');
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setSaving(false);
     }
@@ -163,7 +163,7 @@ export function ProjectBriefsView({
       await onRefresh();
       setMessage(`Locked Approved Scope Baseline v${created.versionNumber}.`);
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setLockingScope(false);
     }
@@ -217,7 +217,7 @@ export function ProjectBriefsView({
             >
               {projectAnalyses.map((a, idx) => (
                 <option key={a.analysisId} value={a.analysisId}>
-                  Version {projectAnalyses.length - idx} ({formatFirestoreDate(a.createdAt)})
+                  Version {projectAnalyses.length - idx} ({formatSupabaseDate(a.createdAt)})
                 </option>
               ))}
             </select>

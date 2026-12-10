@@ -4,17 +4,19 @@ import type {
   ScopeItem,
   StructuredAnalysis,
 } from '../shared/types';
-import { auth } from './firebase';
+import { requireSupabaseClient } from './supabase';
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
-  const user = auth.currentUser;
-  if (!user) {
+  const supabase = requireSupabaseClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) {
     throw new Error('Please sign in before running AI analysis.');
   }
-  const token = await user.getIdToken();
   return {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
+    Authorization: `Bearer ${session.access_token}`,
   };
 }
 

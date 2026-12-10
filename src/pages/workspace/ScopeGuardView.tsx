@@ -9,13 +9,13 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { requestScopeGuardEvaluation } from '../../lib/aiClient';
-import { formatFriendlyFirestoreError } from '../../lib/firestoreError';
+import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   approveNewScopeVersion,
   createChangeRequest,
-  formatFirestoreDate,
+  formatSupabaseDate,
   updateChangeRequestDecision,
-} from '../../lib/firestoreService';
+} from '../../lib/supabaseService';
 import type {
   ChangeRequestRecord,
   ProjectRecord,
@@ -111,7 +111,7 @@ export function ScopeGuardView({
         'Scope impact evaluated and saved as pending review. Baseline was NOT modified automatically.',
       );
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setEvaluating(false);
     }
@@ -132,7 +132,7 @@ export function ScopeGuardView({
       setDecisionNotes('');
       await onRefresh();
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setProcessingDecision(false);
     }
@@ -187,7 +187,7 @@ export function ScopeGuardView({
       await onRefresh();
       setNotice(`Atomically resolved change request and locked Scope Version v${created.versionNumber}.`);
     } catch (err) {
-      setError(formatFriendlyFirestoreError(err));
+      setError(formatFriendlySupabaseError(err));
     } finally {
       setProcessingDecision(false);
     }
@@ -329,7 +329,7 @@ export function ScopeGuardView({
                 <div key={chg.changeRequestId} className="cf-card rounded-2xl p-6 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-[#AAB9CC]">
-                      Evaluated {formatFirestoreDate(chg.createdAt)}
+                      Evaluated {formatSupabaseDate(chg.createdAt)}
                     </span>
                     <div className="flex items-center gap-2">
                       <StatusTag label={chg.status.toUpperCase()} tone="cyan" />
