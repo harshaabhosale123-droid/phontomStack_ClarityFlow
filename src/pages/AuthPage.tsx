@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   Briefcase,
+  Check,
   CheckCircle2,
+  Copy,
+  HelpCircle,
   KeyRound,
   Loader2,
   Mail,
@@ -46,6 +49,18 @@ export function AuthPage({
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [showOAuthGuide, setShowOAuthGuide] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const copyToClipboard = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      // Ignore clipboard write failures
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setSubmitting(true);
@@ -350,28 +365,144 @@ export function AuthPage({
                 disabled={submitting}
                 className="w-full py-2.5 px-4 rounded-xl bg-white text-[#071321] font-semibold text-sm hover:bg-slate-100 transition-colors flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                  />
-                </svg>
+                {submitting ? (
+                  <div className="w-4 h-4 border-2 border-[#071321]/30 border-t-[#071321] rounded-full animate-spin" />
+                ) : (
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                    />
+                  </svg>
+                )}
                 <span>
-                  Continue with Google as {isClient ? 'Client' : 'Freelancer'}
+                  {submitting
+                    ? 'Connecting with Google...'
+                    : `Continue with Google as ${isClient ? 'Client' : 'Freelancer'}`}
                 </span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowOAuthGuide((prev) => !prev)}
+                className="w-full text-center text-[11px] text-[#AAB9CC] hover:text-[#42DDF2] transition-colors py-0.5 cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <HelpCircle className="w-3.5 h-3.5 text-[#42DDF2]" />
+                <span>
+                  {showOAuthGuide
+                    ? 'Hide Google OAuth setup guide'
+                    : 'Seeing "redirect_uri_mismatch"? Click for Google Cloud setup'}
+                </span>
+              </button>
+
+              {showOAuthGuide && (
+                <div className="rounded-xl bg-[#0B1A2C] border border-[#42DDF2]/30 p-3.5 space-y-3 text-xs">
+                  <div className="flex items-center justify-between text-white font-medium">
+                    <span className="flex items-center gap-1.5 text-[#42DDF2]">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Google Cloud Console Setup
+                    </span>
+                    <span className="text-[10px] text-[#AAB9CC]">Step-by-step</span>
+                  </div>
+                  <p className="text-[#AAB9CC] leading-relaxed text-[11px]">
+                    Google requires <strong>Supabase&apos;s callback URL</strong> in your Google Cloud OAuth Client ID, not your app&apos;s frontend URL.
+                  </p>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-[#AAB9CC]">
+                      <span>1. In Google Cloud Console &rarr; Authorized redirect URIs:</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyToClipboard(
+                            'https://hioouyxhmfydmlyvhnqx.supabase.co/auth/v1/callback',
+                            'google_redirect',
+                          )
+                        }
+                        className="text-[10px] text-[#42DDF2] hover:underline flex items-center gap-1 cursor-pointer font-medium"
+                      >
+                        {copiedKey === 'google_redirect' ? (
+                          <Check className="w-3 h-3 text-[#42DDF2]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedKey === 'google_redirect' ? 'Copied!' : 'Copy URI'}</span>
+                      </button>
+                    </div>
+                    <div className="bg-[#071321] p-2 rounded-lg font-mono-data text-[11px] text-[#42DDF2] break-all border border-white/5 select-all">
+                      https://hioouyxhmfydmlyvhnqx.supabase.co/auth/v1/callback
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-[#AAB9CC]">
+                      <span>2. In Google Cloud Console &rarr; Authorized JavaScript origins:</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyToClipboard(
+                            'https://hioouyxhmfydmlyvhnqx.supabase.co',
+                            'google_origin',
+                          )
+                        }
+                        className="text-[10px] text-[#42DDF2] hover:underline flex items-center gap-1 cursor-pointer font-medium"
+                      >
+                        {copiedKey === 'google_origin' ? (
+                          <Check className="w-3 h-3 text-[#42DDF2]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedKey === 'google_origin' ? 'Copied!' : 'Copy Origin'}</span>
+                      </button>
+                    </div>
+                    <div className="bg-[#071321] p-2 rounded-lg font-mono-data text-[11px] text-white/90 break-all border border-white/5 select-all">
+                      https://hioouyxhmfydmlyvhnqx.supabase.co
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-[#AAB9CC]">
+                      <span>3. In Supabase Dashboard &rarr; URL Configuration &rarr; Redirect URLs:</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyToClipboard(
+                            'https://ais-dev-bjywuxspvgy2wus5mhtiq6-773072052141.asia-southeast1.run.app/**',
+                            'supabase_redirect',
+                          )
+                        }
+                        className="text-[10px] text-[#42DDF2] hover:underline flex items-center gap-1 cursor-pointer font-medium"
+                      >
+                        {copiedKey === 'supabase_redirect' ? (
+                          <Check className="w-3 h-3 text-[#42DDF2]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedKey === 'supabase_redirect' ? 'Copied!' : 'Copy Pattern'}</span>
+                      </button>
+                    </div>
+                    <div className="bg-[#071321] p-2 rounded-lg font-mono-data text-[11px] text-white/90 break-all border border-white/5 select-all">
+                      https://ais-dev-bjywuxspvgy2wus5mhtiq6-773072052141.asia-southeast1.run.app/**
+                    </div>
+                  </div>
+
+                  <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-200">
+                    <strong>Note:</strong> In Google Cloud Console OAuth consent screen, if Publishing Status is &quot;Testing&quot;, verify that your login email (<span className="text-white">harshaabhosale123@gmail.com</span>) is added under <strong>Test users</strong>.
+                  </div>
+                </div>
+              )}
 
               <div className="relative flex items-center py-1">
                 <div className="flex-grow border-t border-slate-400/20" />

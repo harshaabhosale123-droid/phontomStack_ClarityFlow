@@ -347,6 +347,26 @@ export async function createApp(httpServer?: http.Server) {
     res.status(404).json({ error: 'API route not found.' });
   });
 
+  const authCallbackHtmlPath = path.resolve(process.cwd(), 'public', 'auth-callback.html');
+
+  app.get(['/auth/callback', '/auth/callback/', '/auth-callback.html'], (_req, res) => {
+    if (fs.existsSync(authCallbackHtmlPath)) {
+      res.sendFile(authCallbackHtmlPath);
+      return;
+    }
+    const distCallback = path.resolve(process.cwd(), 'dist', 'auth-callback.html');
+    if (fs.existsSync(distCallback)) {
+      res.sendFile(distCallback);
+      return;
+    }
+    res
+      .status(200)
+      .type('html')
+      .send(
+        `<!doctype html><html><head><title>Authentication</title></head><body style="background:#071321;color:#fff;font-family:sans-serif;padding:30px;text-align:center;"><script>(function(){if(window.opener){window.opener.postMessage({type:'CLARITYFLOW_AUTH_SUCCESS',hash:window.location.hash,search:window.location.search},window.location.origin);window.close();}else{window.location.href='/';}})();</script><p>Authenticating... This window will close automatically.</p></body></html>`,
+      );
+  });
+
   const isVercel = Boolean(process.env.VERCEL);
   const isProduction =
     process.env.NODE_ENV === 'production' ||

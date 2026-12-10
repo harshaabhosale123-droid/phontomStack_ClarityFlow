@@ -126,8 +126,20 @@ function mapSupabaseAuthError(err: unknown): string {
   if (lower.includes('rate limit') || lower.includes('too many requests')) {
     return 'Too many attempts. Please wait a moment before trying again.';
   }
-  if (lower.includes('provider is not enabled')) {
-    return 'This sign-in provider is not enabled in your Supabase Auth settings yet.';
+  if (lower.includes('provider is not enabled') || lower.includes('provider not enabled')) {
+    return 'Google provider is not enabled in your Supabase Auth settings yet. Please enable Google in Supabase Dashboard -> Authentication -> Providers.';
+  }
+  if (lower.includes('popup') && lower.includes('block')) {
+    return 'Popup window was blocked by your browser. Please allow popups for this site to sign in with Google.';
+  }
+  if (lower.includes('access_denied') || lower.includes('cancelled')) {
+    return 'Google sign-in was cancelled or access was denied.';
+  }
+  if (lower.includes('redirect_uri_mismatch') || lower.includes('redirect url')) {
+    return 'OAuth redirect URI mismatch. Please verify that the callback URL is added in Supabase URL Configuration and Google Cloud Console.';
+  }
+  if (lower.includes('unauthorized_client')) {
+    return 'Google OAuth Client ID is invalid or not yet configured in Supabase.';
   }
   return msg;
 }
@@ -229,30 +241,205 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
-  const loginWithGoogle = useCallback(async (preferredRole?: PortalRole) => {
-    setAuthError(null);
-    if (preferredRole) writeStoredPreferredRole(preferredRole);
-    setOAuthPendingFlag(true);
-    try {
-      const client = requireSupabaseClient();
-      const { error } = await client.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: window.location.origin,
-          queryParams: {
-            prompt: 'select_account',
+  const loginWithGoogle = useCallback(
+    async (preferredRole?: PortalRole) => {
+      setAuthError(null);
+      if (preferredRole) writeStoredPreferredRole(preferredRole);
+      setOAuthPendingFlag(true);
+
+      try {
+        const client = requireSupabaseClient();
+        const callbackUrl = `${window.location.origin}/auth-callback.html`;
+
+        const { data, error } = await client.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: callbackUrl,
+            skipBrowserRedirect: true,
+            queryParams: {
+              prompt: 'select_account',
+              access_type: 'offline',
+            },
           },
-        },
-      });
-      if (error) throw error;
-    } catch (err) {
-      writeStoredPreferredRole(undefined);
-      setOAuthPendingFlag(false);
-      const msg = mapSupabaseAuthError(err);
-      setAuthError(msg);
-      throw new Error(msg);
-    }
-  }, []);
+        });
+
+        if (error) throw error;
+        if (!data?.url) {
+          throw new Error('Supabase did not return an OAuth authorization URL.');
+        }
+
+        const width = 560;
+        const height = 680;
+        const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+        const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+        const popup = window.open(
+          data.url,
+          'clarityflow_google_oauth',
+          `width=${width},height=${height},left=${left},top=${top},status=no,toolbar=no,menubar=no,resizable=yes,scrollbars=yes`,
+        );
+
+        if (!popup) {
+          throw new Error(
+            'Popup window was blocked by your browser. Please allow popups for this site to sign in with Google.',
+          );
+        }
+
+        await new Promise<void>((resolve, reject) => {
+          let finished = false;
+          let pollTimer: number | null = null;
+
+          const cleanup = () => {
+            finished = true;
+            if (pollTimer !== null) {
+              window.clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            window.removeEventListener('message', handleMessage);
+            window.removeEventListener('storage', handleStorage);
+            try {
+              localStorage.removeItem('clarityflow_oauth_result');
+            } catch {
+              // Ignore storage removal errors
+            }
+            setOAuthPendingFlag(false);
+          };
+
+          const handleSuccessData = async (payload: { hash?: string; search?: string }) => {
+            if (finished) return;
+            cleanup();
+
+            try {
+              if (payload.search) {
+                const searchParams = new URLSearchParams(payload.search);
+                const code = searchParams.get('code');
+                if (code) {
+                  await client.auth.exchangeCodeForSession(code);
+                }
+              }
+
+              if (payload.hash) {
+                const hashParams = new URLSearchParams(payload.hash.replace(/^#/, ''));
+                const access_token = hashParams.get('access_token');
+                const refresh_token = hashParams.get('refresh_token');
+                if (access_token && refresh_token) {
+                  await client.auth.setSession({ access_token, refresh_token });
+                }
+              }
+
+              const { data: sessionData, error: sessionErr } = await client.auth.getSession();
+              if (sessionErr) throw sessionErr;
+
+              const currentUser = sessionData?.session?.user ?? null;
+              if (currentUser) {
+                setUser(currentUser);
+                await syncUserProfile(currentUser);
+              }
+              resolve();
+            } catch (err) {
+              const msg = mapSupabaseAuthError(err);
+              setAuthError(msg);
+              reject(new Error(msg));
+            }
+          };
+
+          const handleError = (errMsg: string) => {
+            if (finished) return;
+            cleanup();
+            writeStoredPreferredRole(undefined);
+            const mapped = mapSupabaseAuthError(errMsg);
+            setAuthError(mapped);
+            reject(new Error(mapped));
+          };
+
+          const handleMessage = (event: MessageEvent) => {
+            if (event.origin !== window.location.origin) return;
+            if (event.data?.type === 'CLARITYFLOW_AUTH_SUCCESS') {
+              void handleSuccessData({ hash: event.data.hash, search: event.data.search });
+            } else if (event.data?.type === 'CLARITYFLOW_AUTH_ERROR') {
+              handleError(event.data.error || 'Google authentication failed');
+            }
+          };
+
+          const handleStorage = (event: StorageEvent) => {
+            if (event.key === 'clarityflow_oauth_result' && event.newValue) {
+              try {
+                const parsed = JSON.parse(event.newValue) as {
+                  type?: string;
+                  hash?: string;
+                  search?: string;
+                  error?: string;
+                };
+                if (parsed?.type === 'CLARITYFLOW_AUTH_SUCCESS') {
+                  void handleSuccessData({ hash: parsed.hash, search: parsed.search });
+                } else if (parsed?.type === 'CLARITYFLOW_AUTH_ERROR') {
+                  handleError(parsed.error || 'Google authentication failed');
+                }
+              } catch {
+                // Ignore JSON parse errors
+              }
+            }
+          };
+
+          window.addEventListener('message', handleMessage);
+          window.addEventListener('storage', handleStorage);
+
+          pollTimer = window.setInterval(async () => {
+            try {
+              const stored = localStorage.getItem('clarityflow_oauth_result');
+              if (stored) {
+                const parsed = JSON.parse(stored) as {
+                  type?: string;
+                  hash?: string;
+                  search?: string;
+                  error?: string;
+                };
+                if (parsed?.type === 'CLARITYFLOW_AUTH_SUCCESS') {
+                  void handleSuccessData({ hash: parsed.hash, search: parsed.search });
+                  return;
+                } else if (parsed?.type === 'CLARITYFLOW_AUTH_ERROR') {
+                  handleError(parsed.error || 'Google authentication failed');
+                  return;
+                }
+              }
+            } catch {
+              // Ignore localStorage polling errors
+            }
+
+            if (popup.closed) {
+              try {
+                const { data: sessionData } = await client.auth.getSession();
+                if (sessionData?.session?.user) {
+                  void handleSuccessData({});
+                  return;
+                }
+              } catch {
+                // Ignore session check errors on close
+              }
+
+              cleanup();
+              writeStoredPreferredRole(undefined);
+              resolve();
+            }
+          }, 500);
+
+          setTimeout(() => {
+            if (!finished) {
+              cleanup();
+              writeStoredPreferredRole(undefined);
+              reject(new Error('Google sign-in took too long. Please try again.'));
+            }
+          }, 5 * 60 * 1000);
+        });
+      } catch (err) {
+        writeStoredPreferredRole(undefined);
+        setOAuthPendingFlag(false);
+        const msg = mapSupabaseAuthError(err);
+        setAuthError(msg);
+        throw new Error(msg);
+      }
+    },
+    [syncUserProfile],
+  );
 
   const loginWithEmail = useCallback(
     async (email: string, password: string, preferredRole?: PortalRole) => {

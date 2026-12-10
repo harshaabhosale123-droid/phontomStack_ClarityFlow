@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Server } from 'node:http';
-import { createApp } from '../server';
+import { createApp } from '../server.ts';
 
 describe('ClarityFlow Server Security & Endpoints', () => {
   let server: Server;
@@ -164,5 +164,17 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     expect(submitRes.status).toBe(503);
     const submitBody = (await submitRes.json()) as Record<string, unknown>;
     expect(submitBody.enabled).toBe(false);
+  });
+
+  it('serves the OAuth callback HTML on /auth/callback and /auth-callback.html', async () => {
+    const callbackRes = await fetch(`${baseUrl}/auth/callback`);
+    expect(callbackRes.status).toBe(200);
+    const callbackHtml = await callbackRes.text();
+    expect(callbackHtml).toContain('CLARITYFLOW_AUTH_SUCCESS');
+
+    const htmlRes = await fetch(`${baseUrl}/auth-callback.html`);
+    expect(htmlRes.status).toBe(200);
+    const htmlContent = await htmlRes.text();
+    expect(htmlContent).toContain('CLARITYFLOW_AUTH_SUCCESS');
   });
 });
