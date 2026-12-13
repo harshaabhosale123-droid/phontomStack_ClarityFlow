@@ -535,7 +535,8 @@ export async function createApp(httpServer?: http.Server) {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: httpServer ? { server: httpServer } : true,
+        allowedHosts: true,
+        hmr: false,
       },
       appType: 'spa',
     });

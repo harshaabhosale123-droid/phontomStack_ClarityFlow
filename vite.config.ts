@@ -40,7 +40,10 @@ export default defineConfig({
     outDir: 'dist',
   },
   server: {
-    hmr: true,
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
+    hmr: false,
     watch: {},
     proxy: {
       '/api': {
