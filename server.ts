@@ -537,6 +537,7 @@ export async function createApp(httpServer?: http.Server) {
         middlewareMode: true,
         allowedHosts: true,
         hmr: false,
+        ws: false,
       },
       appType: 'spa',
     });

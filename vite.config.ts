@@ -30,6 +30,19 @@ export default defineConfig({
         }
       },
     },
+    {
+      name: 'disable-hmr-websocket-when-hmr-off',
+      apply: 'serve',
+      transform(code, id) {
+        const cleanId = id.split('?')[0].replace(/\\/g, '/');
+        if (cleanId.endsWith('/vite/dist/client/client.mjs')) {
+          return code.replace(
+            /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
+            'const transport = { async connect() {}, async disconnect() {}, async send() {}, async invoke() {} };',
+          );
+        }
+      },
+    },
   ],
   resolve: {
     alias: {
@@ -44,6 +57,7 @@ export default defineConfig({
     port: 3000,
     allowedHosts: true,
     hmr: false,
+    ws: false,
     watch: {},
     proxy: {
       '/api': {
