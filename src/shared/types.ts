@@ -65,10 +65,26 @@ export interface ProjectRecord {
   updatedAt?: unknown;
 }
 
+export type EvidenceVerificationStatus = 'VERIFIED' | 'UNVERIFIED';
+export type SemanticSupportStatus =
+  | 'QUOTE_MATCHES_NEEDS_REVIEW'
+  | 'MISMATCH_SUSPECTED'
+  | 'UNVERIFIED_QUOTE';
+
+export interface VerificationSummary {
+  totalRequirements: number;
+  verifiedQuotes: number;
+  unverifiedQuotes: number;
+  suspectedMismatches: number;
+  conditionalRequirements: number;
+  semanticVerificationCompleted: false;
+}
+
 export interface EvidenceTextItem {
   text: string;
   supportingEvidence: string;
   evidenceVerified: boolean;
+  verificationStatus?: EvidenceVerificationStatus;
 }
 
 export interface ExtractedRequirement {
@@ -77,6 +93,9 @@ export interface ExtractedRequirement {
   classification: RequirementClassification;
   evidenceQuotation: string;
   evidenceVerified: boolean;
+  verificationStatus?: EvidenceVerificationStatus;
+  semanticSupportStatus?: SemanticSupportStatus;
+  semanticVerified?: boolean;
   evidenceNote: string;
   isConditional: boolean;
   conditionalTrigger: string | null;
@@ -126,14 +145,19 @@ export interface DeliverableItem {
   description: string;
   supportingEvidence: string;
   evidenceVerified: boolean;
+  verificationStatus?: EvidenceVerificationStatus;
+  semanticSupportStatus?: SemanticSupportStatus;
+  semanticVerified?: boolean;
   status: DeliverableStatus;
 }
 
 export interface StructuredAnalysis {
+  sourceText?: string;
   projectOverview: {
     summary: string;
     supportingEvidence: string;
     evidenceVerified: boolean;
+    verificationStatus?: EvidenceVerificationStatus;
   };
   clientObjectives: EvidenceTextItem[];
   requirements: ExtractedRequirement[];
@@ -143,6 +167,7 @@ export interface StructuredAnalysis {
   knownConstraints: EvidenceTextItem[];
   unresolvedDecisions: string[];
   clarificationQuestions: ClarificationQuestion[];
+  verificationSummary?: VerificationSummary;
   inputBoundary: {
     serializedAsJson: boolean;
     systemInstructionsSeparated: boolean;

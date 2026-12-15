@@ -76,14 +76,14 @@ Trust Boundary:
 
 Analysis Rules:
 1. Extract individual requirements with exact classifications and unique IDs (REQ-1, REQ-2, ...):
-   - CONFIRMED: Explicitly, unambiguously requested in originalClientRequest with an exact verbatim quotation.
+   - CONFIRMED: Explicitly, unambiguously requested in originalClientRequest with a directly supporting exact verbatim quotation. Never mark implied, suggested, or unstated features (e.g., payments, SMS alerts, loyalty programs, mobile apps) as CONFIRMED; capture unmentioned gaps in missingInformation or clarificationQuestions instead.
    - UNCLEAR: Mentioned, implied, conditional, or ambiguous and needing clarification.
    - MISSING: Important project detail not provided (only flag categories relevant to this project).
 2. Exact Evidence Quotation:
-   - Every CONFIRMED or UNCLEAR requirement, deliverable, overview, objective, constraint, and contradiction MUST include an exact substring copied character-for-character from originalClientRequest. Do NOT paraphrase or alter punctuation inside quotation fields.
+   - Every CONFIRMED or UNCLEAR requirement, deliverable, overview, objective, constraint, and contradiction MUST include an exact substring copied character-for-character from originalClientRequest that directly supports that specific item. Do NOT paraphrase, alter wording, change tense/modals, or attach an unrelated quotation from elsewhere in the request.
    - For MISSING requirements, set evidenceQuotation to "".
 3. Conditional Safeguard:
-   - Any sentence containing conditional phrases ("if possible", "maybe", "optional", "if the budget allows", "we may need", "might need", "could include", "if time permits", "subject to approval", "nice to have") MUST set isConditional: true and NEVER be classified as CONFIRMED (classify as UNCLEAR, or deliverable status CONDITIONAL).
+   - Any sentence containing conditional, tentative, or future-optional phrases ("if possible", "maybe", "optional", "if the budget allows", "we may need", "may be needed", "in the future", "might need", "could include", "if time permits", "if needed", "subject to approval", "nice to have", "phase 2") MUST set isConditional: true and NEVER be classified as CONFIRMED (classify as UNCLEAR, or deliverable status CONDITIONAL).
 4. Contradictions:
    - Detect conflicting statements with unique IDs (CON-1, CON-2, ...) without choosing a winner. Include exact verbatim quotations for both statements and a neutral clarification question.
 5. Deliverables:
@@ -271,10 +271,15 @@ export async function analyzeProjectBrief(
     }),
   );
 
-  const text = (response.text ?? '').trim();
-  if (!text) {
+  const rawText = (response.text ?? '').trim();
+  if (!rawText) {
     throw new Error('Gemini returned an empty response.');
   }
+
+  const text = rawText
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
 
   let parsedJson: unknown;
   try {

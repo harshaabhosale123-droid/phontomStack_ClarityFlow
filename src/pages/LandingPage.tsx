@@ -46,12 +46,17 @@ import {
 } from '../shared/contentCatalog';
 import { SAAS_PLANS } from '../shared/plans';
 
+import type { PublicNavItem } from '../components/PublicHeader';
+
 interface LandingPageProps {
   isAuthenticated: boolean;
   initialSection?: string | null;
   onConsumeInitialSection?: () => void;
   onGetStarted: () => void;
   onGoWorkspace: () => void;
+  onOpenDashboard?: () => void;
+  onCreateNewBrief?: () => void;
+  onOpenMyBriefs?: () => void;
   onOpenService: (slug: string) => void;
   onOpenCaseStudy: (slug: string) => void;
   onOpenBlog: (slug: string) => void;
@@ -60,22 +65,34 @@ interface LandingPageProps {
 
 const HOW_IT_WORKS_STEPS = [
   {
-    num: '1. Paste Request',
-    description: 'Drop raw client notes or project requirements.',
+    num: '1. Add Client Request',
+    description: 'Paste raw client emails, chat threads, or fill in structured project intake notes.',
     icon: ClipboardList,
     accent: 'text-[#42DDF2] bg-[#42DDF2]/12 border-[#42DDF2]/30',
   },
   {
-    num: '2. AI Analysis',
-    description: 'Detect gaps, unclear requirements and contradictions.',
+    num: '2. Review Requirements',
+    description: 'Inspect extracted requirements paired with exact verbatim client quotes and verification flags.',
     icon: SearchCheck,
     accent: 'text-[#A18BFF] bg-[#A18BFF]/12 border-[#A18BFF]/30',
   },
   {
-    num: '3. Get Project Brief',
-    description: 'Generate a structured evidence-based project brief.',
-    icon: FileCheck2,
+    num: '3. Resolve Contradictions',
+    description: 'Spot conflicting client statements side by side and decide which direction applies.',
+    icon: GitCompare,
+    accent: 'text-amber-300 bg-amber-500/12 border-amber-400/30',
+  },
+  {
+    num: '4. Answer Clarification Questions',
+    description: 'Review open questions and missing categories before committing to a timeline or price.',
+    icon: HelpCircle,
     accent: 'text-[#42DDF2] bg-[#42DDF2]/12 border-[#42DDF2]/30',
+  },
+  {
+    num: '5. Review Final Brief',
+    description: 'Lock an approved scope baseline, export a client-ready PDF, or share via Client Mail.',
+    icon: FileCheck2,
+    accent: 'text-emerald-300 bg-emerald-500/12 border-emerald-400/30',
   },
 ];
 
@@ -169,13 +186,19 @@ export function LandingPage({
   onConsumeInitialSection,
   onGetStarted,
   onGoWorkspace,
+  onOpenDashboard,
+  onCreateNewBrief,
+  onOpenMyBriefs,
   onOpenService,
   onOpenCaseStudy,
   onOpenBlog,
   onOpenStyleGuide,
 }: LandingPageProps) {
-  const handlePrimaryAction = isAuthenticated ? onGoWorkspace : onGetStarted;
+  const handlePrimaryAction = onCreateNewBrief || (isAuthenticated ? onGoWorkspace : onGetStarted);
+  const handleDashboardAction = onOpenDashboard || (isAuthenticated ? onGoWorkspace : onGetStarted);
+  const handleMyBriefsAction = onOpenMyBriefs || (isAuthenticated ? onGoWorkspace : onGetStarted);
 
+  const [activeNav, setActiveNav] = useState<PublicNavItem>('home');
   const [caseCategory, setCaseCategory] = useState<'All' | CaseStudyItem['category']>('All');
   const [blogCategory, setBlogCategory] = useState<BlogCategory>('All');
   const [openFaqId, setOpenFaqId] = useState<string>(FAQ_ITEMS[0].id);
@@ -194,8 +217,12 @@ export function LandingPage({
 
   const scrollToSection = (sectionId?: string) => {
     if (!sectionId || sectionId === 'home') {
+      setActiveNav('home');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
+    }
+    if (sectionId === 'how-it-works') {
+      setActiveNav('how-it-works');
     }
     const target = document.getElementById(sectionId);
     if (target) {
@@ -207,6 +234,11 @@ export function LandingPage({
     if (initialSection) {
       const id = initialSection;
       onConsumeInitialSection?.();
+      if (id === 'how-it-works') {
+        setActiveNav('how-it-works');
+      } else {
+        setActiveNav('home');
+      }
       requestAnimationFrame(() => {
         if (id === 'home') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -231,8 +263,12 @@ export function LandingPage({
     <div className="min-h-screen bg-[#071321] text-white flex flex-col">
       <PublicHeader
         isAuthenticated={isAuthenticated}
+        activeNav={activeNav}
         onNavigateHome={scrollToSection}
         onPrimaryAction={handlePrimaryAction}
+        onOpenDashboard={handleDashboardAction}
+        onCreateNewBrief={handlePrimaryAction}
+        onOpenMyBriefs={handleMyBriefsAction}
       />
 
       <main className="flex-1 relative overflow-x-clip">
@@ -240,41 +276,64 @@ export function LandingPage({
 
         {/* Hero Section */}
         <section id="home" className="relative overflow-hidden">
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-12 pb-16 lg:pt-20 lg:pb-20">
+          <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-10 pb-14 lg:pt-16 lg:pb-20">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
-              <div className="lg:col-span-6 space-y-6">
-                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#42DDF2]">
-                  AI-POWERED REQUIREMENTS PLATFORM
+              <div className="lg:col-span-6 space-y-5">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold tracking-[0.16em] uppercase text-[#42DDF2]">
+                    ClarityFlow · NEVER ASSUME. ALWAYS CLARIFY.
+                  </p>
+
+                  <h1 className="font-serif-display text-4xl sm:text-5xl lg:text-[3.5rem] font-bold leading-[1.08] tracking-tight text-white [text-wrap:balance]">
+                    ClarityFlow
+                    <span className="block text-2xl sm:text-3xl lg:text-4xl font-semibold text-[#42DDF2] mt-2">
+                      NEVER ASSUME. ALWAYS CLARIFY.
+                    </span>
+                  </h1>
+                </div>
+
+                <p className="text-base sm:text-lg text-slate-200 leading-relaxed max-w-xl">
+                  Turn unclear client requests into clear, evidence-based and verified project
+                  briefs.
                 </p>
 
-                <h1 className="font-serif-display text-4xl sm:text-5xl lg:text-[3.75rem] font-bold leading-[1.08] tracking-tight text-white [text-wrap:balance]">
-                  From Confusion
-                  <br />
-                  to <span className="text-[#42DDF2]">Clarity</span>
-                </h1>
-
-                <p className="text-base sm:text-lg text-[#AAB9CC] leading-relaxed max-w-xl">
-                  ClarityFlow analyzes client requests, identifies gaps, detects contradictions and
-                  transforms vague requirements into structured, evidence-based project briefs.
-                </p>
-
-                <div className="flex flex-wrap items-center gap-4 pt-2">
+                <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
                     onClick={handlePrimaryAction}
-                    className="cf-cyan-btn inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm sm:text-base font-semibold whitespace-nowrap cursor-pointer"
+                    className="cf-cyan-btn inline-flex items-center gap-2 px-6 py-3.5 rounded-xl text-sm sm:text-base font-semibold whitespace-nowrap cursor-pointer"
                   >
-                    <span>Start Analyzing</span>
+                    <span>Create New Brief</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
-                  <a
-                    href="#how-it-works"
-                    className="cf-glass-btn inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm sm:text-base font-medium text-white whitespace-nowrap"
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('how-it-works')}
+                    className="cf-glass-btn inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-sm sm:text-base font-medium text-white whitespace-nowrap cursor-pointer"
                   >
                     <PlayCircle className="w-4 h-4 text-[#42DDF2]" />
-                    <span>See How It Works</span>
-                  </a>
+                    <span>How It Works</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleMyBriefsAction}
+                    className="cf-glass-btn inline-flex items-center gap-2 px-4 py-3.5 rounded-xl text-sm font-medium text-[#AAB9CC] hover:text-white whitespace-nowrap cursor-pointer"
+                  >
+                    <span>My Briefs</span>
+                  </button>
+                </div>
+
+                <div className="cf-card-secondary rounded-xl p-4 border border-[#42DDF2]/20 max-w-xl">
+                  <div className="text-xs font-semibold text-[#42DDF2] mb-1">
+                    What happens when you click &ldquo;Create New Brief&rdquo;:
+                  </div>
+                  <p className="text-xs sm:text-sm text-[#AAB9CC] leading-relaxed">
+                    Paste a client message or fill in a short request form. ClarityFlow extracts
+                    requirements, checks every quote against the client&apos;s exact words, flags
+                    contradictions and open questions, and guides you to a final verified brief.
+                  </p>
                 </div>
               </div>
 
@@ -287,33 +346,43 @@ export function LandingPage({
 
         {/* How It Works Section */}
         <section id="how-it-works" className="max-w-7xl mx-auto px-4 sm:px-8 py-12">
-          <ScrollReveal className="mb-8">
-            <h2 className="text-2xl sm:text-3xl font-bold text-white">How It Works</h2>
-            <p className="text-sm text-[#AAB9CC] mt-1">
-              Never assume. Always clarify before committing to a timeline or price.
-            </p>
+          <ScrollReveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+            <div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-white">How It Works</h2>
+              <p className="text-sm text-[#AAB9CC] mt-1">
+                Follow 5 guided steps from raw client request to a verified, scope-protected brief.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handlePrimaryAction}
+              className="cf-cyan-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer self-start sm:self-auto"
+            >
+              <span>Create New Brief</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
           </ScrollReveal>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {HOW_IT_WORKS_STEPS.map((step, idx) => {
               const Icon = step.icon;
               return (
                 <ScrollReveal
                   key={step.num}
                   direction={idx % 2 === 0 ? 'up' : 'down'}
-                  delay={idx * 0.07}
+                  delay={idx * 0.06}
                   className="h-full"
                 >
                   <Tilt3DGlassCard>
-                    <div className="cf-card cf-glass-interactive rounded-2xl p-6 flex items-start gap-4 h-full">
+                    <div className="cf-card cf-glass-interactive rounded-2xl p-5 flex flex-col gap-3 h-full">
                       <div
-                        className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ${step.accent}`}
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ${step.accent}`}
                       >
-                        <Icon className="w-6 h-6" />
+                        <Icon className="w-5 h-5" />
                       </div>
                       <div className="space-y-1.5">
-                        <h3 className="text-base font-semibold text-white">{step.num}</h3>
-                        <p className="text-sm text-[#AAB9CC] leading-relaxed">{step.description}</p>
+                        <h3 className="text-sm font-semibold text-white">{step.num}</h3>
+                        <p className="text-xs text-[#AAB9CC] leading-relaxed">{step.description}</p>
                       </div>
                     </div>
                   </Tilt3DGlassCard>

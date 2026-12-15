@@ -34,6 +34,7 @@ import { ServiceDetailPage } from './pages/content/ServiceDetailPage';
 import { StyleGuidePage } from './pages/content/StyleGuidePage';
 import { ClientRequestsView } from './pages/workspace/ClientRequestsView';
 import { ClientsView } from './pages/workspace/ClientsView';
+import { HowItWorksView } from './pages/workspace/HowItWorksView';
 import { MailView } from './pages/workspace/MailView';
 import { NewAnalysisView } from './pages/workspace/NewAnalysisView';
 import { OverviewView } from './pages/workspace/OverviewView';
@@ -269,8 +270,11 @@ function ClarityFlowAppContent() {
         isAuthenticated={isAuthenticatedAndVerified}
         initialSection={pendingSection}
         onConsumeInitialSection={() => setPendingSection(null)}
-        onGetStarted={() => setRoute('auth')}
-        onGoWorkspace={() => launchWorkspaceOrAuth()}
+        onGetStarted={() => launchWorkspaceOrAuth('new-analysis')}
+        onGoWorkspace={() => launchWorkspaceOrAuth('overview')}
+        onOpenDashboard={() => launchWorkspaceOrAuth('overview')}
+        onCreateNewBrief={() => launchWorkspaceOrAuth('new-analysis')}
+        onOpenMyBriefs={() => launchWorkspaceOrAuth('briefs')}
         onOpenService={(slug) => openDetailRoute({ kind: 'service', slug })}
         onOpenCaseStudy={(slug) => openDetailRoute({ kind: 'case-study', slug })}
         onOpenBlog={(slug) => openDetailRoute({ kind: 'blog', slug })}
@@ -280,7 +284,17 @@ function ClarityFlowAppContent() {
   }
 
   if (!isAuthenticatedAndVerified || route === 'auth') {
-    return <AuthPage onBackToLanding={() => navigatePublicHome('home')} />;
+    const authTargetNames: Partial<Record<WorkspaceSection, string>> = {
+      overview: 'Dashboard',
+      'new-analysis': 'Create New Brief',
+      briefs: 'My Briefs',
+    };
+    return (
+      <AuthPage
+        onBackToLanding={() => navigatePublicHome('home')}
+        nextDestinationLabel={authTargetNames[activeSection] || null}
+      />
+    );
   }
 
   // Distinct Client Portal Experience when logged in as Client
@@ -304,13 +318,14 @@ function ClarityFlowAppContent() {
   const unreadRequestAlertCount = freelancerNotifications.filter((n) => !n.read).length;
 
   const sectionTitles: Record<WorkspaceSection, string> = {
-    overview: 'Workspace Overview',
+    overview: 'Dashboard',
+    'new-analysis': 'Create New Brief',
+    briefs: 'My Briefs',
+    'how-it-works': 'How It Works',
     'client-requests': 'AI-Clarified Client Requests',
     profile: 'Freelancer Profile',
     projects: detailProjectId ? 'Project Details' : 'Projects',
     clients: 'Clients',
-    'new-analysis': 'New Brief Analysis',
-    briefs: 'Project Briefs',
     'scope-guard': 'AI Scope Guard',
     proposals: 'Proposals & Scope of Work',
     mail: 'Client Mail & Dispatch',
@@ -401,7 +416,7 @@ function ClarityFlowAppContent() {
             }}
             className="cf-cyan-btn px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            Analyze Brief
+            Create New Brief
           </button>
         </div>
       }
@@ -515,16 +530,27 @@ function ClarityFlowAppContent() {
             />
           )}
 
+          {activeSection === 'how-it-works' && (
+            <HowItWorksView
+              onNavigate={(sec) => {
+                setDetailProjectId(null);
+                setActiveSection(sec);
+              }}
+            />
+          )}
+
           {activeSection === 'new-analysis' && (
             <NewAnalysisView
               ownerUid={user!.id}
               projects={projects}
+              scopeVersions={scopeVersions}
               initialProjectId={focusedProjectId}
               onRefresh={loadWorkspaceData}
               onOpenBriefs={(projectId) => {
                 setFocusedProjectId(projectId);
                 setActiveSection('briefs');
               }}
+              onOpenMail={openMailForProject}
             />
           )}
 
@@ -537,6 +563,11 @@ function ClarityFlowAppContent() {
               initialProjectId={focusedProjectId}
               onRefresh={loadWorkspaceData}
               onOpenMail={openMailForProject}
+              onCreateNewBrief={(projectId) => {
+                setFocusedProjectId(projectId || null);
+                setDetailProjectId(null);
+                setActiveSection('new-analysis');
+              }}
             />
           )}
 

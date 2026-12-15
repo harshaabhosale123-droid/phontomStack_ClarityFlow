@@ -7,7 +7,6 @@ import {
   Mail,
   PlusCircle,
   ShieldAlert,
-  UserCircle2,
   Users,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -99,55 +98,77 @@ export function OverviewView({
 
   return (
     <div className="space-y-8">
-      {/* Welcome Banner */}
+      {/* Purpose & Primary Action Banner */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35 }}
-        className="cf-card cf-gloss-sheen rounded-2xl p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5"
+        className="cf-card cf-gloss-sheen rounded-2xl p-6 sm:p-7 space-y-5"
       >
-        <div className="space-y-1.5">
-          <h2 className="text-xl sm:text-2xl font-bold text-white">
-            Welcome back, {userName}
-          </h2>
-          <p className="text-sm text-[#AAB9CC] max-w-2xl">
-            Review AI-clarified client requests, accept open briefs before they expire, confirm
-            evidence, dispatch client mail, and protect approved scope baselines.
-          </p>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2 max-w-2xl">
+            <div className="text-xs font-mono-data uppercase tracking-[0.14em] text-[#42DDF2] font-semibold">
+              ClarityFlow · NEVER ASSUME. ALWAYS CLARIFY.
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">
+              Welcome, {userName}
+            </h2>
+            <p className="text-sm text-slate-200 leading-relaxed">
+              Turn unclear client requests into clear, evidence-based and verified project briefs.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('how-it-works')}
+              className="cf-glass-btn px-3.5 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
+            >
+              How It Works
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('briefs')}
+              className="cf-glass-btn px-3.5 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
+            >
+              My Briefs ({analyses.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('new-analysis')}
+              className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Create New Brief</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigate('client-requests')}
-            className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
-          >
-            <Inbox className="w-4 h-4 text-[#42DDF2]" />
-            <span>Client Requests ({openClientRequests.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('profile')}
-            className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
-          >
-            <UserCircle2 className="w-4 h-4 text-[#A18BFF]" />
-            <span>Profile Card</span>
-          </button>
-          <button
-            type="button"
-            onClick={onCreateProjectClick}
-            className="cf-glass-btn px-4 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
-          >
-            New Project
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('new-analysis')}
-            className="cf-cyan-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>Analyze Brief</span>
-          </button>
+        <div className="cf-card-secondary rounded-xl px-4 py-3 border border-[#42DDF2]/20 text-xs text-[#AAB9CC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <span>
+            <strong className="text-white">What happens next:</strong> Click{' '}
+            <strong className="text-[#42DDF2]">Create New Brief</strong> to paste a client request,
+            review quote-verified requirements, resolve contradictions and questions, and export a
+            verified project brief.
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('client-requests')}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A18BFF] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              <Inbox className="w-3.5 h-3.5" />
+              <span>Client Requests ({openClientRequests.length})</span>
+            </button>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={onCreateProjectClick}
+              className="text-xs font-medium text-[#42DDF2] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              New Project
+            </button>
+          </div>
         </div>
       </motion.div>
 
@@ -288,27 +309,29 @@ export function OverviewView({
 
         <div className="cf-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">Recent Analyses</h3>
+            <h3 className="text-base font-semibold text-white">Recent Project Briefs</h3>
             <button
               type="button"
               onClick={() => onNavigate('briefs')}
               className="text-xs font-medium text-[#42DDF2] hover:underline cursor-pointer"
             >
-              Open Briefs
+              Open My Briefs
             </button>
           </div>
 
           {analyses.length === 0 ? (
             <div className="cf-card-secondary rounded-xl p-6 text-center space-y-3">
+              <FileCheck2 className="w-7 h-7 text-[#42DDF2] mx-auto" />
               <p className="text-sm text-[#AAB9CC]">
-                No analyses saved yet. Paste a client request to extract requirements and evidence.
+                No briefs created yet. Click below to analyze a client request and extract verified
+                requirements.
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('new-analysis')}
                 className="cf-cyan-btn px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
               >
-                Start First Analysis
+                Create New Brief
               </button>
             </div>
           ) : (

@@ -1,21 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  Download,
   FileCheck2,
-  Loader2,
-  Lock,
-  Mail,
-  Save,
+  PlusCircle,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { BriefWorkflowStepper } from '../../components/BriefWorkflowStepper';
+import { BriefWorkflowSteps } from '../../components/BriefWorkflowSteps';
+import {
+  computeBriefWorkflowGuidance,
+  type BriefWorkflowStepId,
+} from '../../lib/briefWorkflow';
 import { formatFriendlySupabaseError } from '../../lib/supabaseError';
 import {
   approveNewScopeVersion,
   formatSupabaseDate,
   updateAnalysis,
 } from '../../lib/supabaseService';
-import { exportProjectBriefPdf } from '../../lib/pdfExport';
 import type {
   AnalysisRecord,
   ProjectRecord,
@@ -23,7 +24,6 @@ import type {
   ScopeVersionRecord,
   StructuredAnalysis,
 } from '../../shared/types';
-import { priorityTone, requirementTone, StatusTag } from '../../components/StatusTag';
 
 interface ProjectBriefsViewProps {
   ownerUid: string;
@@ -33,6 +33,7 @@ interface ProjectBriefsViewProps {
   initialProjectId?: string | null;
   onRefresh: () => Promise<void>;
   onOpenMail?: (projectId: string) => void;
+  onCreateNewBrief?: (projectId?: string) => void;
 }
 
 export function ProjectBriefsView({
@@ -43,6 +44,7 @@ export function ProjectBriefsView({
   initialProjectId,
   onRefresh,
   onOpenMail,
+  onCreateNewBrief,
 }: ProjectBriefsViewProps) {
   const [selectedProjectId, setSelectedProjectId] = useState(
     initialProjectId || projects[0]?.projectId || '',
@@ -94,6 +96,9 @@ export function ProjectBriefsView({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [currentStep, setCurrentStep] = useState<BriefWorkflowStepId>(2);
+  const [confirmedSteps, setConfirmedSteps] = useState<BriefWorkflowStepId[]>([]);
+
   React.useEffect(() => {
     if (activeAnalysis) {
       setDraftAnalysis(structuredClone(activeAnalysis.structuredAnalysis));
@@ -104,12 +109,36 @@ export function ProjectBriefsView({
           .filter((r) => r.classification === 'CONFIRMED' && !r.isConditional)
           .map((r) => r.id),
       );
+      setConfirmedSteps([]);
+      setCurrentStep(activeScopeVersion ? 5 : 2);
       setMessage(null);
       setError(null);
     } else {
       setDraftAnalysis(null);
+      setConfirmedSteps([]);
+      setCurrentStep(1);
     }
   }, [activeAnalysis?.analysisId]);
+
+  const guidance = useMemo(
+    () =>
+      computeBriefWorkflowGuidance({
+        currentStep,
+        hasSavedAnalysis: Boolean(activeAnalysis && draftAnalysis),
+        confirmedSteps,
+        analysis: draftAnalysis,
+        resolvedIds,
+        hasApprovedScope: Boolean(activeScopeVersion),
+      }),
+    [
+      currentStep,
+      activeAnalysis,
+      draftAnalysis,
+      confirmedSteps,
+      resolvedIds,
+      activeScopeVersion,
+    ],
+  );
 
   const handleSaveChanges = async () => {
     if (!activeAnalysis || !draftAnalysis) return;
@@ -169,9 +198,9 @@ export function ProjectBriefsView({
     }
   };
 
-  const toggleQuestionResolved = (qId: string) => {
+  const toggleResolvedId = (id: string) => {
     setResolvedIds((prev) =>
-      prev.includes(qId) ? prev.filter((id) => id !== qId) : [...prev, qId],
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
@@ -181,20 +210,41 @@ export function ProjectBriefsView({
     );
   };
 
+  const handleGoToStep = (
+    stepId: BriefWorkflowStepId,
+    markCompletedStep?: BriefWorkflowStepId,
+  ) => {
+    if (stepId === 1) {
+      if (onCreateNewBrief) {
+        onCreateNewBrief(activeProject?.projectId);
+      }
+      return;
+    }
+    if (!(activeAnalysis && draftAnalysis)) return;
+    if (markCompletedStep) {
+      setConfirmedSteps((prev) =>
+        prev.includes(markCompletedStep) ? prev : [...prev, markCompletedStep],
+      );
+    }
+    setCurrentStep(stepId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-white">Editable Project Briefs</h2>
+          <h2 className="text-xl font-bold text-white">My Briefs</h2>
           <p className="text-sm text-[#AAB9CC]">
-            Edit requirements, review evidence, resolve questions, export PDFs, and lock approved
-            scope baselines.
+            Select a project brief to review requirements, resolve contradictions, answer
+            questions, lock scope baselines, and export PDFs.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <select
             value={selectedProjectId}
+            aria-label="Select project"
             onChange={(e) => {
               setSelectedProjectId(e.target.value);
               setSelectedAnalysisId('');
@@ -212,6 +262,7 @@ export function ProjectBriefsView({
           {projectAnalyses.length > 0 && (
             <select
               value={activeAnalysis?.analysisId || ''}
+              aria-label="Select brief version"
               onChange={(e) => setSelectedAnalysisId(e.target.value)}
               className="cf-glass-input rounded-xl px-3.5 py-2 text-sm text-white"
             >
@@ -222,6 +273,17 @@ export function ProjectBriefsView({
               ))}
             </select>
           )}
+
+          {onCreateNewBrief && (
+            <button
+              type="button"
+              onClick={() => onCreateNewBrief(activeProject?.projectId)}
+              className="cf-cyan-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Create New Brief</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -231,19 +293,36 @@ export function ProjectBriefsView({
         </div>
       )}
       {message && (
-        <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2]">
-          {message}
+        <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{message}</span>
         </div>
       )}
 
       {!activeAnalysis || !draftAnalysis || !activeProject ? (
-        <div className="cf-card rounded-2xl p-10 text-center space-y-3">
-          <FileCheck2 className="w-8 h-8 text-[#42DDF2] mx-auto" />
-          <h3 className="text-base font-semibold text-white">No saved analysis for this project</h3>
-          <p className="text-sm text-[#AAB9CC] max-w-md mx-auto">
-            Run an analysis under New Analysis first, then return here to edit the structured brief
-            and export client-ready PDFs.
-          </p>
+        <div className="cf-card rounded-2xl p-10 text-center space-y-4">
+          <FileCheck2 className="w-9 h-9 text-[#42DDF2] mx-auto" />
+          <div className="space-y-1.5">
+            <h3 className="text-base font-semibold text-white">
+              {projects.length === 0
+                ? 'No briefs created yet'
+                : 'No analyzed brief for this project yet'}
+            </h3>
+            <p className="text-sm text-[#AAB9CC] max-w-md mx-auto">
+              Create a new brief by pasting a client request. ClarityFlow will verify quotes,
+              highlight contradictions, and generate an editable brief you can review here.
+            </p>
+          </div>
+          {onCreateNewBrief && (
+            <button
+              type="button"
+              onClick={() => onCreateNewBrief(activeProject?.projectId)}
+              className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Create New Brief</span>
+            </button>
+          )}
         </div>
       ) : (
         <motion.div
@@ -252,247 +331,36 @@ export function ProjectBriefsView({
           transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
           className="space-y-6"
         >
-          {/* Action Bar */}
-          <div className="cf-card cf-gloss-sheen rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <label className="inline-flex items-center gap-2 text-xs text-[#AAB9CC] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeNotesInPdf}
-                onChange={(e) => setIncludeNotesInPdf(e.target.checked)}
-                className="rounded border-slate-500 bg-[#192C42]"
-              />
-              <span>Include private internal notes in PDF export (excluded by default)</span>
-            </label>
+          <BriefWorkflowStepper guidance={guidance} onSelectStep={handleGoToStep} />
 
-            <div className="flex flex-wrap items-center gap-3">
-              {onOpenMail && (
-                <button
-                  type="button"
-                  onClick={() => onOpenMail(activeProject.projectId)}
-                  className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[#A18BFF]" />
-                  <span>Mail Client</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() =>
-                  exportProjectBriefPdf({
-                    project: activeProject,
-                    analysis: {
-                      ...activeAnalysis,
-                      structuredAnalysis: draftAnalysis,
-                      internalNotes,
-                      resolvedQuestionIds: resolvedIds,
-                    },
-                    approvedScopeVersion: activeScopeVersion,
-                    includeInternalNotes: includeNotesInPdf,
-                  })
-                }
-                className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 text-[#42DDF2]" />
-                <span>Export Brief PDF</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleSaveChanges()}
-                disabled={saving}
-                className="cf-cyan-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>Save Brief Changes</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Editable Overview */}
-          <div className="cf-card rounded-2xl p-6 space-y-3">
-            <label className="block text-sm font-semibold text-white">
-              Editable Project Overview
-            </label>
-            <textarea
-              rows={4}
-              value={draftAnalysis.projectOverview.summary}
-              onChange={(e) =>
-                setDraftAnalysis({
-                  ...draftAnalysis,
-                  projectOverview: {
-                    ...draftAnalysis.projectOverview,
-                    summary: e.target.value,
-                  },
-                })
-              }
-              className="cf-glass-input w-full rounded-xl px-4 py-3 text-sm text-white"
+          {currentStep !== 1 && (
+            <BriefWorkflowSteps
+              currentStep={currentStep}
+              project={activeProject}
+              analysis={activeAnalysis}
+              draftAnalysis={draftAnalysis}
+              onChangeDraftAnalysis={setDraftAnalysis}
+              internalNotes={internalNotes}
+              onChangeInternalNotes={setInternalNotes}
+              resolvedIds={resolvedIds}
+              onToggleResolvedId={toggleResolvedId}
+              selectedScopeReqIds={selectedScopeReqIds}
+              onToggleScopeReqId={toggleScopeSelection}
+              includeNotesInPdf={includeNotesInPdf}
+              onChangeIncludeNotesInPdf={setIncludeNotesInPdf}
+              scopeNotes={scopeNotes}
+              onChangeScopeNotes={setScopeNotes}
+              activeScopeVersion={activeScopeVersion}
+              nextScopeVersionNumber={(projectScopeVersions[0]?.versionNumber || 0) + 1}
+              saving={saving}
+              lockingScope={lockingScope}
+              onSaveChanges={handleSaveChanges}
+              onApproveScopeBaseline={handleApproveScopeBaseline}
+              onOpenMail={onOpenMail}
+              onGoToStep={handleGoToStep}
+              backFromStep2Label="Analyze Updated Request (Step 1)"
             />
-            {draftAnalysis.projectOverview.supportingEvidence && (
-              <p className="text-xs text-[#AAB9CC] italic">
-                Evidence ({draftAnalysis.projectOverview.evidenceVerified ? 'Exact quote' : 'Unverified'}):
-                &ldquo;{draftAnalysis.projectOverview.supportingEvidence}&rdquo;
-              </p>
-            )}
-          </div>
-
-          {/* Editable Requirements & Scope Selection */}
-          <div className="cf-card rounded-2xl p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-semibold text-white">
-                  Requirements &amp; Scope Approval Selection
-                </h3>
-                <p className="text-xs text-[#AAB9CC]">
-                  Edit requirement wording or select confirmed items below to lock an Approved Scope
-                  Baseline.
-                </p>
-              </div>
-              {activeScopeVersion && (
-                <StatusTag
-                  label={`Active Baseline: v${activeScopeVersion.versionNumber}`}
-                  tone="emerald"
-                />
-              )}
-            </div>
-
-            <div className="space-y-3">
-              {draftAnalysis.requirements.map((req, index) => (
-                <div key={req.id} className="cf-card-secondary rounded-xl p-4 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedScopeReqIds.includes(req.id)}
-                          onChange={() => toggleScopeSelection(req.id)}
-                          className="rounded border-slate-500 bg-[#071321]"
-                        />
-                        <span className="font-mono-data">{req.id}</span>
-                      </label>
-                      <StatusTag
-                        label={req.classification}
-                        tone={requirementTone(req.classification)}
-                      />
-                      {req.isConditional && <StatusTag label="CONDITIONAL" tone="purple" />}
-                      <StatusTag
-                        label={req.evidenceVerified ? 'QUOTE VERIFIED' : 'QUOTE UNVERIFIED'}
-                        tone={req.evidenceVerified ? 'cyan' : 'rose'}
-                      />
-                    </div>
-                  </div>
-
-                  <input
-                    type="text"
-                    value={req.description}
-                    onChange={(e) => {
-                      const nextReqs = [...draftAnalysis.requirements];
-                      nextReqs[index] = { ...req, description: e.target.value };
-                      setDraftAnalysis({ ...draftAnalysis, requirements: nextReqs });
-                    }}
-                    className="cf-glass-input w-full rounded-lg px-3 py-2 text-sm text-white"
-                  />
-
-                  {req.evidenceQuotation && (
-                    <p className="text-xs text-[#AAB9CC] italic">
-                      &ldquo;{req.evidenceQuotation}&rdquo;
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Explicit Scope Baseline Approval Panel */}
-            <div className="rounded-xl bg-[#071321]/70 border border-[#42DDF2]/30 p-4 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Lock className="w-4 h-4 text-[#42DDF2]" />
-                <span>Lock Approved Scope Baseline</span>
-              </div>
-              <input
-                type="text"
-                value={scopeNotes}
-                onChange={(e) => setScopeNotes(e.target.value)}
-                maxLength={3000}
-                placeholder="Optional baseline approval note (e.g. Confirmed with client on discovery call)"
-                className="cf-glass-input w-full rounded-lg px-3 py-2 text-xs text-white"
-              />
-              <button
-                type="button"
-                onClick={() => void handleApproveScopeBaseline()}
-                disabled={lockingScope}
-                className="cf-cyan-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                {lockingScope ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  Approve &amp; Lock Scope Version v
-                  {(projectScopeVersions[0]?.versionNumber || 0) + 1} (
-                  {selectedScopeReqIds.length} items)
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* Clarification Questions & Private Notes */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="cf-card rounded-2xl p-6 space-y-3">
-              <h3 className="text-base font-semibold text-white">Clarification Questions</h3>
-              {draftAnalysis.clarificationQuestions.length === 0 ? (
-                <p className="text-xs text-[#AAB9CC]">No open clarification questions.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {draftAnalysis.clarificationQuestions.map((q) => {
-                    const isResolved = resolvedIds.includes(q.id);
-                    return (
-                      <div
-                        key={q.id}
-                        className={`cf-card-secondary rounded-xl p-3.5 space-y-1.5 text-xs ${
-                          isResolved ? 'opacity-65' : ''
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="inline-flex items-center gap-2 font-medium text-white cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={isResolved}
-                              onChange={() => toggleQuestionResolved(q.id)}
-                              className="rounded border-slate-500 bg-[#071321]"
-                            />
-                            <span className={isResolved ? 'line-through' : ''}>
-                              {q.questionText}
-                            </span>
-                          </label>
-                          <StatusTag label={q.priority} tone={priorityTone(q.priority)} />
-                        </div>
-                        <p className="text-[#AAB9CC] pl-6">{q.reason}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="cf-card rounded-2xl p-6 space-y-3">
-              <h3 className="text-base font-semibold text-white">
-                Private Internal Freelancer Notes
-              </h3>
-              <p className="text-xs text-[#AAB9CC]">
-                Kept private to your workspace and excluded from client-facing PDFs unless you
-                explicitly opt in above.
-              </p>
-              <textarea
-                rows={8}
-                maxLength={10000}
-                value={internalNotes}
-                onChange={(e) => setInternalNotes(e.target.value)}
-                placeholder="Risk notes, technical unknowns, margin buffers, or follow-up reminders..."
-                className="cf-glass-input w-full rounded-xl px-4 py-3 text-sm text-white"
-              />
-            </div>
-          </div>
+          )}
         </motion.div>
       )}
     </div>

@@ -145,7 +145,7 @@ export function ProjectDetailView({
             onClick={() => onOpenBriefEditor(project.projectId)}
             className="cf-glass-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
           >
-            Edit Brief &amp; Approve Scope
+            Open in My Briefs
           </button>
           <button
             type="button"
@@ -160,7 +160,7 @@ export function ProjectDetailView({
             className="cf-cyan-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
           >
             <PlusCircle className="w-3.5 h-3.5" />
-            <span>Analyze Request</span>
+            <span>Analyze Client Request</span>
           </button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BookOpen,
   FileCheck2,
   FileText,
   FolderKanban,
@@ -21,12 +22,13 @@ import { BrandMark } from './BrandMark';
 
 export type WorkspaceSection =
   | 'overview'
+  | 'new-analysis'
+  | 'briefs'
+  | 'how-it-works'
   | 'profile'
   | 'client-requests'
   | 'projects'
   | 'clients'
-  | 'new-analysis'
-  | 'briefs'
   | 'scope-guard'
   | 'proposals'
   | 'mail'
@@ -46,22 +48,40 @@ interface WorkspaceShellProps {
   children: React.ReactNode;
 }
 
-const SIDEBAR_ITEMS: {
+interface SidebarNavItem {
   id: WorkspaceSection;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'client-requests', label: 'Client Requests', icon: Inbox },
-  { id: 'profile', label: 'Freelancer Profile', icon: UserCircle2 },
-  { id: 'projects', label: 'Projects', icon: FolderKanban },
-  { id: 'clients', label: 'Clients', icon: Users },
-  { id: 'new-analysis', label: 'New Analysis', icon: PlusCircle },
-  { id: 'briefs', label: 'Project Briefs', icon: FileCheck2 },
-  { id: 'scope-guard', label: 'AI Scope Guard', icon: ShieldAlert },
-  { id: 'proposals', label: 'Proposals', icon: FileText },
-  { id: 'mail', label: 'Client Mail', icon: Mail },
-  { id: 'settings', label: 'Settings', icon: Settings },
+}
+
+const SIDEBAR_GROUPS: { groupLabel: string; items: SidebarNavItem[] }[] = [
+  {
+    groupLabel: 'Main Workflow',
+    items: [
+      { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'new-analysis', label: 'Create New Brief', icon: PlusCircle },
+      { id: 'briefs', label: 'My Briefs', icon: FileCheck2 },
+      { id: 'how-it-works', label: 'How It Works', icon: BookOpen },
+    ],
+  },
+  {
+    groupLabel: 'Workspace Tools',
+    items: [
+      { id: 'projects', label: 'Projects', icon: FolderKanban },
+      { id: 'client-requests', label: 'Client Requests', icon: Inbox },
+      { id: 'scope-guard', label: 'AI Scope Guard', icon: ShieldAlert },
+      { id: 'proposals', label: 'Proposals', icon: FileText },
+      { id: 'mail', label: 'Client Mail', icon: Mail },
+      { id: 'clients', label: 'Clients', icon: Users },
+    ],
+  },
+  {
+    groupLabel: 'Account',
+    items: [
+      { id: 'profile', label: 'Freelancer Profile', icon: UserCircle2 },
+      { id: 'settings', label: 'Settings', icon: Settings },
+    ],
+  },
 ];
 
 export function WorkspaceShell({
@@ -93,48 +113,62 @@ export function WorkspaceShell({
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-2 rounded-lg text-[#AAB9CC] hover:text-white"
+          className="lg:hidden p-2 rounded-lg text-[#AAB9CC] hover:text-white cursor-pointer"
           aria-label="Close navigation menu"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Workspace navigation">
-        {SIDEBAR_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                onSelectSection(item.id);
-                setMobileMenuOpen(false);
-              }}
-              className={`relative w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'bg-[#42DDF2]/16 text-[#42DDF2] border border-[#42DDF2]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
-                  : 'text-[#AAB9CC] hover:text-white hover:bg-white/[0.06]'
-              }`}
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </span>
-              {item.id === 'mail' && unreadMailCount > 0 && (
-                <span className="font-mono-data text-[11px] font-bold text-[#42DDF2]">
-                  {unreadMailCount}
-                </span>
-              )}
-              {item.id === 'client-requests' && openRequestsBadgeCount > 0 && (
-                <span className="font-mono-data text-[11px] font-bold text-[#A18BFF]">
-                  {openRequestsBadgeCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto" aria-label="Workspace navigation">
+        {SIDEBAR_GROUPS.map((group) => (
+          <div key={group.groupLabel} className="space-y-1">
+            <div className="px-3 pb-1 text-[10px] font-mono-data uppercase tracking-[0.14em] text-[#AAB9CC]/70">
+              {group.groupLabel}
+            </div>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    onSelectSection(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`relative w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#42DDF2]/18 text-[#42DDF2] border border-[#42DDF2]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
+                      : 'text-[#AAB9CC] hover:text-white hover:bg-white/[0.06] border border-transparent'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-2 bottom-2 w-1 rounded-r bg-[#42DDF2]"
+                    />
+                  )}
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.id === 'mail' && unreadMailCount > 0 && (
+                    <span className="font-mono-data text-[11px] font-bold text-[#42DDF2]">
+                      {unreadMailCount}
+                    </span>
+                  )}
+                  {item.id === 'client-requests' && openRequestsBadgeCount > 0 && (
+                    <span className="font-mono-data text-[11px] font-bold text-[#A18BFF]">
+                      {openRequestsBadgeCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       <div className="p-4 border-t border-white/10 space-y-3">
@@ -217,7 +251,7 @@ export function WorkspaceShell({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-[#AAB9CC] hover:text-white hover:bg-white/[0.06]"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-[#AAB9CC] hover:text-white hover:bg-white/[0.06] cursor-pointer"
               aria-label="Open navigation menu"
             >
               <Menu className="w-5 h-5" />

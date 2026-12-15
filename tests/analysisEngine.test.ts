@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assessQuoteRequirementAlignment,
   detectConditionalLanguage,
   sanitizeAndVerifyAnalysis,
   sanitizeAndVerifyScopeGuard,
@@ -70,10 +71,14 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
     });
 
     const verified = sanitizeAndVerifyAnalysis(SAMPLE_CLIENT_REQUEST, raw);
+    expect(verified.sourceText).toBe(SAMPLE_CLIENT_REQUEST);
     expect(verified.requirements[0].classification).toBe('CONFIRMED');
     expect(verified.requirements[0].evidenceVerified).toBe(true);
+    expect(verified.requirements[0].verificationStatus).toBe('VERIFIED');
+    expect(verified.requirements[0].semanticVerified).toBe(false);
     expect(verified.requirements[1].classification).toBe('UNCLEAR');
     expect(verified.requirements[1].evidenceVerified).toBe(false);
+    expect(verified.requirements[1].verificationStatus).toBe('UNVERIFIED');
     expect(verified.inputBoundary.serializedAsJson).toBe(true);
     expect(verified.inputBoundary.systemInstructionsSeparated).toBe(true);
     expect(verified.inputBoundary.promptInjectionGuaranteedBlocked).toBe(false);
@@ -322,4 +327,228 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
     expect(evaluated.detectedChanges[3].quoteVerified).toBe(false);
     expect(evaluated.detectedChanges[3].classification).toBe('UNCLEAR');
   });
+
+  it('rejects quotations with changed wording and preserves original quotation without silent rewriting (Rule A)', () => {
+    const source = 'Users should be able to download reports.';
+    const alteredQuote = 'Users can download reports';
+
+    expect(verifyExactQuotation(source, alteredQuote)).toBe(false);
+
+    const raw = RawAnalysisSchema.parse({
+      projectOverview: {
+        summary: 'Report download tool',
+        supportingEvidence: source,
+      },
+      clientObjectives: [],
+      requirements: [
+        {
+          id: 'REQ-1',
+          description: 'Allow users to download reports',
+          classification: 'CONFIRMED',
+          evidenceQuotation: alteredQuote,
+          isConditional: false,
+          explanation: 'User requested report downloads.',
+        },
+        {
+          id: 'REQ-2',
+          description: 'Allow users to download reports',
+          classification: 'CONFIRMED',
+          evidenceQuotation: source,
+          isConditional: false,
+          explanation: 'Exact quotation matches source.',
+        },
+      ],
+      missingInformation: [],
+      contradictions: [],
+      requestedDeliverables: [],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [],
+    });
+
+    const verified = sanitizeAndVerifyAnalysis(source, raw);
+    expect(verified.sourceText).toBe(source);
+
+    // Altered wording must be UNVERIFIED, downgraded, and preserved verbatim for inspection
+    expect(verified.requirements[0].evidenceVerified).toBe(false);
+    expect(verified.requirements[0].verificationStatus).toBe('UNVERIFIED');
+    expect(verified.requirements[0].evidenceQuotation).toBe(alteredQuote);
+    expect(verified.requirements[0].classification).toBe('UNCLEAR');
+
+    // Exact wording is VERIFIED and remains CONFIRMED
+    expect(verified.requirements[1].evidenceVerified).toBe(true);
+    expect(verified.requirements[1].verificationStatus).toBe('VERIFIED');
+    expect(verified.requirements[1].evidenceQuotation).toBe(source);
+    expect(verified.requirements[1].classification).toBe('CONFIRMED');
+    expect(verified.requirements[1].semanticVerified).toBe(false);
+  });
+
+  it('marks empty or missing evidence as UNVERIFIED and downgrades CONFIRMED claims (Rule B)', () => {
+    const source = 'We need a website where customers can book appointments.';
+    const raw = RawAnalysisSchema.parse({
+      projectOverview: {
+        summary: 'Appointment booking website.',
+        supportingEvidence: source,
+      },
+      clientObjectives: [],
+      requirements: [
+        {
+          id: 'REQ-1',
+          description: 'The system must support online payments',
+          classification: 'CONFIRMED',
+          evidenceQuotation: '',
+          isConditional: false,
+          explanation: 'Assumed payment requirement.',
+        },
+        {
+          id: 'REQ-2',
+          description: 'SMS notifications',
+          classification: 'CONFIRMED',
+          evidenceQuotation: '   ',
+          isConditional: false,
+          explanation: 'Whitespace-only quote.',
+        },
+      ],
+      missingInformation: [],
+      contradictions: [],
+      requestedDeliverables: [],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [],
+    });
+
+    const verified = sanitizeAndVerifyAnalysis(source, raw);
+    expect(verified.requirements[0].evidenceVerified).toBe(false);
+    expect(verified.requirements[0].verificationStatus).toBe('UNVERIFIED');
+    expect(verified.requirements[0].semanticSupportStatus).toBe('UNVERIFIED_QUOTE');
+    expect(verified.requirements[0].classification).toBe('UNCLEAR');
+    expect(verified.requirements[0].evidenceNote).toMatch(/UNVERIFIED/i);
+
+    expect(verified.requirements[1].evidenceVerified).toBe(false);
+    expect(verified.requirements[1].verificationStatus).toBe('UNVERIFIED');
+    expect(verified.requirements[1].classification).toBe('UNCLEAR');
+  });
+
+  it('preserves future/conditional statements as non-confirmed requirements (Rule C)', () => {
+    const source = 'We need an appointment website. Payment integration may be needed in the future.';
+    const raw = RawAnalysisSchema.parse({
+      projectOverview: {
+        summary: 'Appointment website with possible future payments.',
+        supportingEvidence: 'We need an appointment website.',
+      },
+      clientObjectives: [],
+      requirements: [
+        {
+          id: 'REQ-1',
+          description: 'Online payment integration',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'Payment integration may be needed in the future.',
+          isConditional: false,
+          explanation: 'AI mistakenly marked conditional statement as confirmed.',
+        },
+      ],
+      missingInformation: [],
+      contradictions: [],
+      requestedDeliverables: [],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [],
+    });
+
+    const verified = sanitizeAndVerifyAnalysis(source, raw);
+    expect(verified.requirements[0].evidenceVerified).toBe(true);
+    expect(verified.requirements[0].verificationStatus).toBe('VERIFIED');
+    expect(verified.requirements[0].isConditional).toBe(true);
+    expect(verified.requirements[0].conditionalTrigger).toBe('may be needed');
+    expect(verified.requirements[0].classification).toBe('UNCLEAR');
+    expect(verified.requirements[0].explanation).toContain('Safeguard downgrade');
+  });
+
+  it('distinguishes quotation authenticity from semantic support when a genuine quote does not support the extracted requirement (Rule D)', () => {
+    const source =
+      'We need a website where customers can book appointments. Do not include online payments in this release.';
+
+    const unrelatedAlignment = assessQuoteRequirementAlignment(
+      'The website must send SMS notifications',
+      'We need a website where customers can book appointments.',
+    );
+    expect(unrelatedAlignment.aligned).toBe(false);
+
+    const raw = RawAnalysisSchema.parse({
+      projectOverview: {
+        summary: 'Appointment booking website.',
+        supportingEvidence: 'We need a website where customers can book appointments.',
+      },
+      clientObjectives: [],
+      requirements: [
+        {
+          id: 'REQ-1',
+          description: 'Online payment integration',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'We need a website where customers can book appointments.',
+          isConditional: false,
+          explanation: 'AI attached an unrelated genuine sentence.',
+        },
+        {
+          id: 'REQ-2',
+          description: 'Customer loyalty programme',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'We need a website where customers can book appointments.',
+          isConditional: false,
+          explanation: 'AI attached an unrelated genuine sentence with shared actor word.',
+        },
+        {
+          id: 'REQ-3',
+          description: 'Support online payments',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'Do not include online payments in this release.',
+          isConditional: false,
+          explanation: 'AI inverted an explicit exclusion.',
+        },
+        {
+          id: 'REQ-4',
+          description: 'Customers can book appointments on the website',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'We need a website where customers can book appointments.',
+          isConditional: false,
+          explanation: 'Directly supported by quote.',
+        },
+      ],
+      missingInformation: [],
+      contradictions: [],
+      requestedDeliverables: [],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [],
+    });
+
+    const verified = sanitizeAndVerifyAnalysis(source, raw);
+
+    // Genuine unrelated quote: quote exists in source (VERIFIED), but NOT semantically supported
+    expect(verified.requirements[0].verificationStatus).toBe('VERIFIED');
+    expect(verified.requirements[0].evidenceVerified).toBe(true);
+    expect(verified.requirements[0].semanticSupportStatus).toBe('MISMATCH_SUSPECTED');
+    expect(verified.requirements[0].semanticVerified).toBe(false);
+    expect(verified.requirements[0].classification).toBe('UNCLEAR');
+
+    expect(verified.requirements[1].verificationStatus).toBe('VERIFIED');
+    expect(verified.requirements[1].semanticSupportStatus).toBe('MISMATCH_SUSPECTED');
+    expect(verified.requirements[1].semanticVerified).toBe(false);
+    expect(verified.requirements[1].classification).toBe('UNCLEAR');
+
+    // Genuine negated quote: quote exists in source (VERIFIED), but contradicts requirement
+    expect(verified.requirements[2].verificationStatus).toBe('VERIFIED');
+    expect(verified.requirements[2].semanticSupportStatus).toBe('MISMATCH_SUSPECTED');
+    expect(verified.requirements[2].semanticVerified).toBe(false);
+    expect(verified.requirements[2].classification).toBe('UNCLEAR');
+
+    // Genuine aligned quote: VERIFIED quote, still never claims automated semantic verification completed
+    expect(verified.requirements[3].verificationStatus).toBe('VERIFIED');
+    expect(verified.requirements[3].semanticSupportStatus).toBe('QUOTE_MATCHES_NEEDS_REVIEW');
+    expect(verified.requirements[3].semanticVerified).toBe(false);
+    expect(verified.requirements[3].classification).toBe('CONFIRMED');
+    expect(verified.verificationSummary?.semanticVerificationCompleted).toBe(false);
+    expect(verified.verificationSummary?.suspectedMismatches).toBe(3);
+  });
 });
+

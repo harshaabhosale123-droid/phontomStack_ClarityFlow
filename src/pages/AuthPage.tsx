@@ -22,9 +22,11 @@ type AuthMode = 'login' | 'register' | 'reset';
 export function AuthPage({
   onBackToLanding,
   initialRole = 'freelancer',
+  nextDestinationLabel = null,
 }: {
   onBackToLanding: () => void;
   initialRole?: PortalRole;
+  nextDestinationLabel?: string | null;
 }) {
   const {
     user,
@@ -245,6 +247,12 @@ export function AuthPage({
                 {isClient ? 'CLIENT PORTAL' : 'FREELANCER WORKSPACE'}
               </span>
             </div>
+
+            {nextDestinationLabel && !isClient && (
+              <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-3.5 py-2 text-xs text-[#42DDF2]">
+                Sign in to continue to: <strong className="text-white">{nextDestinationLabel}</strong>
+              </div>
+            )}
 
             {/* Distinct Freelancer vs Client Login Selector */}
             <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#071321]/70 border border-white/10">

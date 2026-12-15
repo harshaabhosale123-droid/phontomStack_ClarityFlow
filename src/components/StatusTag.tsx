@@ -9,9 +9,11 @@ import type {
 export function StatusTag({
   label,
   tone,
+  title,
 }: {
   label: string;
   tone: 'cyan' | 'purple' | 'emerald' | 'amber' | 'rose' | 'slate';
+  title?: string;
 }) {
   const styles: Record<typeof tone, string> = {
     cyan: 'text-[#42DDF2] bg-[#42DDF2]/10 border-[#42DDF2]/30',
@@ -24,6 +26,7 @@ export function StatusTag({
 
   return (
     <span
+      title={title}
       className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold tracking-wide whitespace-nowrap ${styles[tone]}`}
     >
       {label}
