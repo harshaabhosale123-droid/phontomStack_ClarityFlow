@@ -219,7 +219,7 @@ export function AiCoordinationChatSection({
       <Scroll3DChartStage>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           {/* Left Column: Controls, Perspective & Quick Prompts */}
-          <ScrollReveal direction="up" className="lg:col-span-5 flex flex-col justify-between gap-6">
+          <ScrollReveal direction="left" className="lg:col-span-5 flex flex-col justify-between gap-6">
             <div className="space-y-5">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#A18BFF]">
@@ -309,7 +309,7 @@ export function AiCoordinationChatSection({
           </ScrollReveal>
 
           {/* Right Column: Animated Frosted-Glass Chat Console */}
-          <ScrollReveal direction="down" delay={0.08} className="lg:col-span-7">
+          <ScrollReveal direction="right" delay={0.08} className="lg:col-span-7">
             <div className="cf-card rounded-2xl overflow-hidden flex flex-col h-full min-h-[540px] border border-[#42DDF2]/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_26px_60px_-24px_rgba(66,221,242,0.24)]">
               {/* Chat Console Header */}
               <div className="px-5 py-4 border-b border-white/10 bg-[#101E30]/75 backdrop-blur-md flex items-center justify-between gap-3">

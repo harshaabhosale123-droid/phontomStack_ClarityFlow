@@ -25,13 +25,14 @@ export function ScrollProgressBar() {
 }
 
 /**
- * Bidirectional 3D scroll reveal: elements enter smoothly from below ('up') or above ('down')
- * with subtle 3D perspective pitch and re-animate cleanly when scrolling up or down.
+ * Multidirectional 3D scroll reveal: elements enter smoothly from below ('up'), above ('down'),
+ * left ('left'), or right ('right') with subtle 3D perspective pitch and re-animate cleanly on scroll.
  */
 export function ScrollReveal({
   children,
   delay = 0,
   y = 32,
+  distance,
   direction = 'up',
   once = false,
   className = '',
@@ -39,20 +40,42 @@ export function ScrollReveal({
   children: ReactNode;
   delay?: number;
   y?: number;
-  direction?: 'up' | 'down';
+  distance?: number;
+  direction?: 'up' | 'down' | 'left' | 'right';
   once?: boolean;
   className?: string;
 }) {
-  const offsetY = direction === 'down' ? -Math.abs(y) : Math.abs(y);
-  const initialRotateX = direction === 'down' ? -8 : 8;
+  const verticalDist = Math.abs(distance ?? y);
+  const horizontalDist = Math.abs(distance ?? 44);
+
+  const initialX =
+    direction === 'left' ? -horizontalDist : direction === 'right' ? horizontalDist : 0;
+  const initialY =
+    direction === 'down' ? -verticalDist : direction === 'up' ? verticalDist : 0;
+  const initialRotateX = direction === 'down' ? -8 : direction === 'up' ? 8 : 0;
+  const initialRotateY = direction === 'left' ? -8 : direction === 'right' ? 8 : 0;
 
   return (
     <div style={{ perspective: 1100 }} className={className}>
       <motion.div
-        initial={{ opacity: 0.08, y: offsetY, rotateX: initialRotateX, scale: 0.97 }}
-        whileInView={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
+        initial={{
+          opacity: 0.08,
+          x: initialX,
+          y: initialY,
+          rotateX: initialRotateX,
+          rotateY: initialRotateY,
+          scale: 0.97,
+        }}
+        whileInView={{
+          opacity: 1,
+          x: 0,
+          y: 0,
+          rotateX: 0,
+          rotateY: 0,
+          scale: 1,
+        }}
         viewport={{ once, amount: 0.06 }}
-        transition={{ duration: 0.52, delay, ease: REVEAL_EASE }}
+        transition={{ duration: 0.54, delay, ease: REVEAL_EASE }}
         className="h-full will-change-transform"
       >
         {children}

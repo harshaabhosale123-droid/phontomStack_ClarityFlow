@@ -227,7 +227,7 @@ export function CoordinationVisualSection({
               >
                 {/* Left Node: Client */}
                 <div className="lg:col-span-4">
-                  <ScrollReveal direction="up" className="h-full">
+                  <ScrollReveal direction="left" className="h-full">
                     <Tilt3DGlassCard>
                       <div className="cf-card-secondary cf-glass-interactive rounded-2xl p-5 sm:p-6 h-full flex flex-col justify-between gap-4 border border-[#42DDF2]/25">
                         <div className="space-y-3">
@@ -340,7 +340,7 @@ export function CoordinationVisualSection({
 
                 {/* Right Node: Freelancer */}
                 <div className="lg:col-span-4">
-                  <ScrollReveal direction="up" delay={0.1} className="h-full">
+                  <ScrollReveal direction="right" delay={0.1} className="h-full">
                     <Tilt3DGlassCard>
                       <div className="cf-card-secondary cf-glass-interactive rounded-2xl p-5 sm:p-6 h-full flex flex-col justify-between gap-4 border border-[#A18BFF]/30">
                         <div className="space-y-3">

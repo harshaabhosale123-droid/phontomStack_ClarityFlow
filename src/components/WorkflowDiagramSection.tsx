@@ -158,10 +158,11 @@ export function WorkflowDiagramSection({
                     ? 'text-[#42DDF2] border-[#42DDF2]/40 bg-[#42DDF2]/15'
                     : 'text-[#A18BFF] border-[#A18BFF]/40 bg-[#A18BFF]/15';
 
+                const stageDirections = ['left', 'up', 'down', 'right'] as const;
                 return (
                   <ScrollReveal
                     key={node.id}
-                    direction={idx % 2 === 0 ? 'up' : 'down'}
+                    direction={stageDirections[idx % stageDirections.length]}
                     delay={idx * 0.06}
                   >
                     <Tilt3DGlassCard>

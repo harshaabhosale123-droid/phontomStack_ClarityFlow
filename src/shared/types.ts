@@ -102,6 +102,38 @@ export interface ExtractedRequirement {
   explanation: string;
 }
 
+export type ContradictionCategory =
+  | 'functionality'
+  | 'platform'
+  | 'budget'
+  | 'timeline'
+  | 'scope'
+  | 'dependency'
+  | 'other';
+
+export type ContradictionStatus = 'OPEN' | 'RESOLVED' | 'NEEDS_REVIEW';
+
+export interface ContradictionResolution {
+  resolvedByClient: true;
+  chosenOption: 'A' | 'B' | 'CUSTOM';
+  clarificationText: string;
+  clarifiedInstructionSummary: string;
+  resolvedAt: string;
+}
+
+export interface ExplicitRevisionItem {
+  id: string;
+  earlierStatement: string;
+  earlierQuotation: string;
+  earlierQuoteVerified: boolean;
+  updatedStatement: string;
+  updatedQuotation: string;
+  updatedQuoteVerified: boolean;
+  category: ContradictionCategory;
+  explanation: string;
+  preservedAsHistory: true;
+}
+
 export interface ContradictionItem {
   id: string;
   firstStatement: string;
@@ -113,6 +145,18 @@ export interface ContradictionItem {
   sourceQuotesVerified: boolean;
   explanation: string;
   clarificationQuestion: string;
+  // Task 2 structured fields (populated alongside legacy fields for compatibility)
+  statementA?: string;
+  statementB?: string;
+  quotationA?: string;
+  quotationB?: string;
+  evidenceStatusA?: EvidenceVerificationStatus;
+  evidenceStatusB?: EvidenceVerificationStatus;
+  category?: ContradictionCategory;
+  status?: ContradictionStatus;
+  resolution?: ContradictionResolution | null;
+  isExplicitRevision?: boolean;
+  revisionNote?: string;
 }
 
 export interface MissingInfoItem {
@@ -131,12 +175,62 @@ export interface MissingInfoItem {
   whyItMatters: string;
 }
 
+export type ImpactLevel = 0 | 1 | 2 | 3;
+export type ClarificationQuestionStatus = 'OPEN' | 'ANSWERED';
+
+export interface QuestionImpactBreakdown {
+  scopeImpact: ImpactLevel;
+  budgetImpact: ImpactLevel;
+  timelineImpact: ImpactLevel;
+  functionalityImpact: ImpactLevel;
+  dependencyImpact: ImpactLevel;
+}
+
+export interface PrioritizationModelMetadata {
+  scale: {
+    min: 0;
+    max: 3;
+    labels: Record<ImpactLevel, string>;
+  };
+  weights: {
+    scopeImpact: number;
+    functionalityImpact: number;
+    budgetImpact: number;
+    timelineImpact: number;
+    dependencyImpact: number;
+  };
+  thresholds: {
+    highMinScore: number;
+    mediumMinScore: number;
+  };
+  decisionSupportDisclaimer: string;
+}
+
 export interface ClarificationQuestion {
   id: string;
   questionText: string;
   reason: string;
   relatedRequirementId: string;
   priority: QuestionPriority;
+  // Task 3 impact-prioritized fields (populated by prioritizeClarificationQuestions / sanitizeAndVerifyAnalysis)
+  relatedRequirementIds?: string[];
+  relatedContradictionId?: string | null;
+  relatedUncertainty?: string;
+  originalEvidence?: string | null;
+  impactScores?: QuestionImpactBreakdown;
+  scopeImpact?: ImpactLevel;
+  budgetImpact?: ImpactLevel;
+  timelineImpact?: ImpactLevel;
+  functionalityImpact?: ImpactLevel;
+  dependencyImpact?: ImpactLevel;
+  impactScore?: number;
+  priorityExplanation?: string;
+  consequenceIfUnanswered?: string;
+  blocksDependentDecision?: boolean;
+  status?: ClarificationQuestionStatus;
+  clientAnswer?: string | null;
+  answeredAt?: string | null;
+  consolidatedFromIds?: string[];
 }
 
 export interface DeliverableItem {
@@ -163,10 +257,12 @@ export interface StructuredAnalysis {
   requirements: ExtractedRequirement[];
   missingInformation: MissingInfoItem[];
   contradictions: ContradictionItem[];
+  revisionsDetected?: ExplicitRevisionItem[];
   requestedDeliverables: DeliverableItem[];
   knownConstraints: EvidenceTextItem[];
   unresolvedDecisions: string[];
   clarificationQuestions: ClarificationQuestion[];
+  prioritizationModel?: PrioritizationModelMetadata;
   verificationSummary?: VerificationSummary;
   inputBoundary: {
     serializedAsJson: boolean;

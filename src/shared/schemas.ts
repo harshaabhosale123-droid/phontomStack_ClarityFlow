@@ -9,6 +9,16 @@ export const ScopeChangeClassificationSchema = z.enum([
   'UNCLEAR',
   'POTENTIAL_CONFLICT',
 ]);
+export const ContradictionCategorySchema = z.enum([
+  'functionality',
+  'platform',
+  'budget',
+  'timeline',
+  'scope',
+  'dependency',
+  'other',
+]);
+export const ContradictionStatusSchema = z.enum(['OPEN', 'RESOLVED', 'NEEDS_REVIEW']);
 
 export const MissingCategorySchema = z.enum([
   'Project goals',
@@ -84,6 +94,7 @@ export const RawAnalysisSchema = z.object({
         firstEvidenceQuotation: z.string().max(1000),
         secondStatement: z.string().min(1).max(800),
         secondEvidenceQuotation: z.string().max(1000),
+        category: ContradictionCategorySchema.optional(),
         explanation: z.string().min(1).max(1000),
         clarificationQuestion: z.string().min(1).max(600),
       }),
@@ -117,6 +128,9 @@ export const RawAnalysisSchema = z.object({
         reason: z.string().min(1).max(600),
         relatedRequirementId: z.string().max(60),
         priority: QuestionPrioritySchema,
+        relatedUncertainty: z.string().max(400).optional(),
+        consequenceIfUnanswered: z.string().max(600).optional(),
+        blocksDependentDecision: z.boolean().optional(),
       }),
     )
     .max(40),
@@ -288,4 +302,28 @@ export const PublishClientRequestSchema = z.object({
   clientAnswers: z.record(z.string(), z.string().max(1000)).default({}),
   structuredAnalysis: z.record(z.string(), z.unknown()),
 });
+
+export const ResolveContradictionRequestSchema = z.object({
+  contradictionId: z.string().trim().min(1, 'Contradiction ID is required.').max(60),
+  chosenOption: z.enum(['A', 'B', 'CUSTOM']),
+  clarificationText: z
+    .string()
+    .trim()
+    .min(2, 'Client clarification text is required to resolve a contradiction.')
+    .max(2000, 'Client clarification exceeds the 2,000-character limit.'),
+  resolvedByClient: z.literal(true),
+  analysis: z.record(z.string(), z.unknown()),
+});
+
+export const AnswerClarificationQuestionRequestSchema = z.object({
+  questionId: z.string().trim().min(1, 'Question ID is required.').max(60),
+  answerText: z
+    .string()
+    .trim()
+    .min(1, 'A non-empty answer is required to mark a clarification question as answered.')
+    .max(2000, 'Answer exceeds the 2,000-character limit.'),
+  answeredByClient: z.literal(true).optional().default(true),
+  analysis: z.record(z.string(), z.unknown()),
+});
+
 

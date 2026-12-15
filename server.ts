@@ -23,12 +23,18 @@ import {
   markFreelancerNotificationRead,
 } from './server/requestDispatchStore.ts';
 import {
+  answerClarificationQuestion,
+  resolveContradictionWithClarification,
+} from './src/shared/analysisEngine.ts';
+import {
   AnalyzeBriefRequestSchema,
+  AnswerClarificationQuestionRequestSchema,
   ClarifyClientRequestSchema,
   ClarityChatRequestSchema,
   DraftMailRequestSchema,
   DraftProposalRequestSchema,
   PublishClientRequestSchema,
+  ResolveContradictionRequestSchema,
   ScopeGuardRequestSchema,
   SendMailRequestSchema,
 } from './src/shared/schemas.ts';
@@ -208,6 +214,91 @@ export async function createApp(httpServer?: http.Server) {
             ? err.message
             : 'Unable to complete brief analysis at this time.';
         res.status(status).json({ error: message });
+      }
+    },
+  );
+
+  app.post(
+    '/api/analysis/resolve-contradiction',
+    aiLimiter,
+    requireSupabaseAuth,
+    (req: AuthenticatedRequest, res) => {
+      const parsed = ResolveContradictionRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Invalid contradiction clarification payload.',
+        });
+        return;
+      }
+
+      const analysisCandidate = parsed.data.analysis as Partial<StructuredAnalysis>;
+      if (!Array.isArray(analysisCandidate.contradictions)) {
+        res.status(400).json({
+          error: 'Valid structured analysis containing contradictions is required.',
+        });
+        return;
+      }
+
+      try {
+        const result = resolveContradictionWithClarification(
+          analysisCandidate as StructuredAnalysis,
+          {
+            contradictionId: parsed.data.contradictionId,
+            chosenOption: parsed.data.chosenOption,
+            clarificationText: parsed.data.clarificationText,
+            resolvedByClient: parsed.data.resolvedByClient,
+          },
+        );
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to record contradiction clarification.';
+        const statusCode = /not found/i.test(message) ? 404 : 400;
+        res.status(statusCode).json({ error: message });
+      }
+    },
+  );
+
+  app.post(
+    '/api/analysis/answer-question',
+    aiLimiter,
+    requireSupabaseAuth,
+    (req: AuthenticatedRequest, res) => {
+      const parsed = AnswerClarificationQuestionRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Invalid clarification answer payload.',
+        });
+        return;
+      }
+
+      const analysisCandidate = parsed.data.analysis as Partial<StructuredAnalysis>;
+      if (!Array.isArray(analysisCandidate.clarificationQuestions)) {
+        res.status(400).json({
+          error: 'Valid structured analysis containing clarificationQuestions is required.',
+        });
+        return;
+      }
+
+      try {
+        const result = answerClarificationQuestion(
+          analysisCandidate as StructuredAnalysis,
+          {
+            questionId: parsed.data.questionId,
+            answerText: parsed.data.answerText,
+            answeredByClient: parsed.data.answeredByClient,
+          },
+        );
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to record clarification answer.';
+        const statusCode = /not found/i.test(message) ? 404 : 400;
+        res.status(statusCode).json({ error: message });
       }
     },
   );

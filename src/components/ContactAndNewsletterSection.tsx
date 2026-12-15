@@ -73,9 +73,9 @@ export function ContactAndNewsletterSection() {
 
   return (
     <section id="contact" className="max-w-7xl mx-auto px-4 sm:px-8 py-14">
-      <ScrollReveal>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <form onSubmit={handleContactSubmit} className="lg:col-span-7 cf-card rounded-2xl p-6 sm:p-7 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <ScrollReveal direction="left" className="lg:col-span-7">
+          <form onSubmit={handleContactSubmit} className="cf-card rounded-2xl p-6 sm:p-7 space-y-4 h-full">
           <div className="space-y-1">
             <h2 className="text-xl font-bold text-white">Contact ClarityFlow</h2>
             <p className="text-sm text-[#AAB9CC]">
@@ -155,8 +155,10 @@ export function ContactAndNewsletterSection() {
             <span>Send Inquiry</span>
           </button>
         </form>
+        </ScrollReveal>
 
-        <div className="lg:col-span-5 cf-card rounded-2xl p-6 sm:p-7 flex flex-col justify-between space-y-6">
+        <ScrollReveal direction="right" delay={0.08} className="lg:col-span-5">
+          <div className="cf-card rounded-2xl p-6 sm:p-7 flex flex-col justify-between space-y-6 h-full">
           <div className="space-y-3">
             <div className="w-10 h-10 rounded-xl bg-[#A18BFF]/15 border border-[#A18BFF]/35 flex items-center justify-center text-[#A18BFF] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
               <Mail className="w-5 h-5" />
@@ -202,9 +204,9 @@ export function ContactAndNewsletterSection() {
               {newsletterSending ? 'Subscribing...' : 'Subscribe to Updates'}
             </button>
           </form>
-        </div>
-        </div>
-      </ScrollReveal>
+          </div>
+        </ScrollReveal>
+      </div>
     </section>
   );
 }

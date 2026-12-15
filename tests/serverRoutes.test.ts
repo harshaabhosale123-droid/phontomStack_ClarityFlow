@@ -69,6 +69,35 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     expect(res.status).toBe(401);
   });
 
+  it('rejects unauthenticated requests to /api/analysis/resolve-contradiction with 401', async () => {
+    const res = await fetch(`${baseUrl}/api/analysis/resolve-contradiction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contradictionId: 'CON-1',
+        chosenOption: 'A',
+        clarificationText: 'Confirmed A',
+        resolvedByClient: true,
+        analysis: { contradictions: [] },
+      }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects unauthenticated requests to /api/analysis/answer-question with 401', async () => {
+    const res = await fetch(`${baseUrl}/api/analysis/answer-question`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        questionId: 'Q-1',
+        answerText: 'We will use Stripe Checkout.',
+        answeredByClient: true,
+        analysis: { clarificationQuestions: [] },
+      }),
+    });
+    expect(res.status).toBe(401);
+  });
+
   it('rejects unauthenticated requests to /api/ai/draft-mail and /api/mail/send with 401', async () => {
     const draftRes = await fetch(`${baseUrl}/api/ai/draft-mail`, {
       method: 'POST',

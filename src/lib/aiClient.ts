@@ -1,6 +1,8 @@
 import type {
+  ClarificationQuestion,
   ClientRequestClarificationResult,
   ClientRequestDispatch,
+  ContradictionItem,
   DraftProposalOutput,
   FreelancerNotification,
   ScopeGuardEvaluation,
@@ -40,6 +42,71 @@ export async function requestBriefAnalysis(payload: {
     throw new Error(data.error || 'Unable to analyze project brief.');
   }
   return data.analysis;
+}
+
+export async function requestContradictionResolution(payload: {
+  contradictionId: string;
+  chosenOption: 'A' | 'B' | 'CUSTOM';
+  clarificationText: string;
+  analysis: StructuredAnalysis;
+}): Promise<{
+  analysis: StructuredAnalysis;
+  resolvedContradiction: ContradictionItem;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/analysis/resolve-contradiction', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ...payload,
+      resolvedByClient: true,
+    }),
+  });
+
+  const data = (await res.json()) as {
+    analysis?: StructuredAnalysis;
+    resolvedContradiction?: ContradictionItem;
+    error?: string;
+  };
+  if (!res.ok || !data.analysis || !data.resolvedContradiction) {
+    throw new Error(data.error || 'Unable to record contradiction clarification.');
+  }
+  return {
+    analysis: data.analysis,
+    resolvedContradiction: data.resolvedContradiction,
+  };
+}
+
+export async function requestAnswerClarificationQuestion(payload: {
+  questionId: string;
+  answerText: string;
+  analysis: StructuredAnalysis;
+}): Promise<{
+  analysis: StructuredAnalysis;
+  answeredQuestion: ClarificationQuestion;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/analysis/answer-question', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ...payload,
+      answeredByClient: true,
+    }),
+  });
+
+  const data = (await res.json()) as {
+    analysis?: StructuredAnalysis;
+    answeredQuestion?: ClarificationQuestion;
+    error?: string;
+  };
+  if (!res.ok || !data.analysis || !data.answeredQuestion) {
+    throw new Error(data.error || 'Unable to record clarification answer.');
+  }
+  return {
+    analysis: data.analysis,
+    answeredQuestion: data.answeredQuestion,
+  };
 }
 
 export async function requestScopeGuardEvaluation(payload: {

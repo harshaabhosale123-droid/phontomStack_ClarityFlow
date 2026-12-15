@@ -85,7 +85,7 @@ export function PerformanceChartSection({
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             {/* Interactive Radial SVG Clarity Diagram */}
-            <ScrollReveal direction="down" className="lg:col-span-4">
+            <ScrollReveal direction="left" className="lg:col-span-4">
               <Tilt3DGlassCard>
                 <div className="cf-card-secondary rounded-xl p-5 h-full flex flex-col items-center justify-between gap-4">
                   <div className="w-full flex items-center justify-between text-xs text-[#AAB9CC]">
@@ -185,8 +185,8 @@ export function PerformanceChartSection({
                     return (
                       <motion.div
                         key={`${active.slug}-row-${m.label}`}
-                        initial={{ opacity: 0.15, y: idx % 2 === 0 ? 14 : -14 }}
-                        whileInView={{ opacity: 1, y: 0 }}
+                        initial={{ opacity: 0.15, x: idx % 2 === 0 ? -18 : 18, y: idx % 2 === 0 ? 10 : -10 }}
+                        whileInView={{ opacity: 1, x: 0, y: 0 }}
                         viewport={{ once: false, amount: 0.12 }}
                         transition={{
                           duration: 0.45,
@@ -229,7 +229,7 @@ export function PerformanceChartSection({
             </ScrollReveal>
 
             {/* Scenario Outcome Summary */}
-            <ScrollReveal direction="down" delay={0.14} className="lg:col-span-3">
+            <ScrollReveal direction="right" delay={0.14} className="lg:col-span-3">
               <Tilt3DGlassCard>
                 <div className="cf-card-secondary cf-glass-interactive rounded-xl p-5 space-y-3 h-full flex flex-col justify-between">
                   <div className="space-y-3">

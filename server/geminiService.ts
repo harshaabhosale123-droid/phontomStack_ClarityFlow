@@ -2,6 +2,7 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   sanitizeAndVerifyAnalysis,
   sanitizeAndVerifyScopeGuard,
+  sanitizePartialAiAnalysis,
 } from '../src/shared/analysisEngine.ts';
 import {
   RawAnalysisSchema,
@@ -85,11 +86,16 @@ Analysis Rules:
 3. Conditional Safeguard:
    - Any sentence containing conditional, tentative, or future-optional phrases ("if possible", "maybe", "optional", "if the budget allows", "we may need", "may be needed", "in the future", "might need", "could include", "if time permits", "if needed", "subject to approval", "nice to have", "phase 2") MUST set isConditional: true and NEVER be classified as CONFIRMED (classify as UNCLEAR, or deliverable status CONDITIONAL).
 4. Contradictions:
-   - Detect conflicting statements with unique IDs (CON-1, CON-2, ...) without choosing a winner. Include exact verbatim quotations for both statements and a neutral clarification question.
+   - Detect genuine conflicting statements (direct functionality opposition, platform/scope conflicts, budget conflicts, or incompatible milestone timelines) with unique IDs (CON-1, CON-2, ...) and category (functionality | platform | budget | timeline | scope | dependency | other).
+   - Preserve BOTH statements without choosing a winner, deleting, merging, or marking resolved. Include exact verbatim quotations from originalClientRequest for both statements, explain why they conflict, and provide a neutral clarification question.
+   - Do NOT flag statements describing different project phases (e.g., Phase 1 vs Phase 2) or optional/conditional possibilities ("maybe", "if possible", "nice to have") as direct contradictions.
+   - If the client unambiguously states a later instruction replaces an earlier one, do not fabricate an unresolved conflict; if an update is ambiguous, flag it for clarification.
 5. Deliverables:
    - Extract ONLY deliverables requested or hinted in originalClientRequest with unique IDs (DEL-1, DEL-2, ...). Never invent unrequested deliverables, prices, deadlines, or commitments.
 6. Clarification Questions:
-   - Generate concise, non-repetitive questions with unique IDs (Q-1, Q-2, ...) prioritized as HIGH, MEDIUM, or LOW.`;
+   - Generate specific, neutral, non-leading, non-technical, non-repetitive questions with unique IDs (Q-1, Q-2, ...) prioritized as HIGH, MEDIUM, or LOW based on impact on scope, budget, timeline, functionality, and dependencies.
+   - NEVER generate vague filler questions (e.g., "Can you explain more about the project?") and NEVER ask about details already explicitly confirmed in originalClientRequest.
+   - Optionally include relatedUncertainty, consequenceIfUnanswered (practical consequence if left unanswered), and blocksDependentDecision (true when the answer blocks downstream scope, architecture, or integration decisions).`;
 
 export async function analyzeProjectBrief(
   originalClientRequest: string,
@@ -197,6 +203,18 @@ export async function analyzeProjectBrief(
                   firstEvidenceQuotation: { type: Type.STRING },
                   secondStatement: { type: Type.STRING },
                   secondEvidenceQuotation: { type: Type.STRING },
+                  category: {
+                    type: Type.STRING,
+                    enum: [
+                      'functionality',
+                      'platform',
+                      'budget',
+                      'timeline',
+                      'scope',
+                      'dependency',
+                      'other',
+                    ],
+                  },
                   explanation: { type: Type.STRING },
                   clarificationQuestion: { type: Type.STRING },
                 },
@@ -206,6 +224,7 @@ export async function analyzeProjectBrief(
                   'firstEvidenceQuotation',
                   'secondStatement',
                   'secondEvidenceQuotation',
+                  'category',
                   'explanation',
                   'clarificationQuestion',
                 ],
@@ -250,6 +269,9 @@ export async function analyzeProjectBrief(
                   reason: { type: Type.STRING },
                   relatedRequirementId: { type: Type.STRING },
                   priority: { type: Type.STRING, enum: ['HIGH', 'MEDIUM', 'LOW'] },
+                  relatedUncertainty: { type: Type.STRING },
+                  consequenceIfUnanswered: { type: Type.STRING },
+                  blocksDependentDecision: { type: Type.BOOLEAN },
                 },
                 required: ['id', 'questionText', 'reason', 'relatedRequirementId', 'priority'],
               },
@@ -290,6 +312,9 @@ export async function analyzeProjectBrief(
 
   const validated = RawAnalysisSchema.safeParse(parsedJson);
   if (!validated.success) {
+    if (parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
+      return sanitizePartialAiAnalysis(originalClientRequest, parsedJson);
+    }
     throw new Error(`Analysis schema validation failed: ${validated.error.issues[0]?.message ?? 'invalid structure'}`);
   }
 

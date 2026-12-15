@@ -278,7 +278,7 @@ export function LandingPage({
         <section id="home" className="relative overflow-hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-10 pb-14 lg:pt-16 lg:pb-20">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
-              <div className="lg:col-span-6 space-y-5">
+              <ScrollReveal direction="left" className="lg:col-span-6 space-y-5">
                 <div className="space-y-2">
                   <p className="text-xs font-semibold tracking-[0.16em] uppercase text-[#42DDF2]">
                     ClarityFlow · NEVER ASSUME. ALWAYS CLARIFY.
@@ -335,11 +335,11 @@ export function LandingPage({
                     contradictions and open questions, and guides you to a final verified brief.
                   </p>
                 </div>
-              </div>
+              </ScrollReveal>
 
-              <div className="lg:col-span-6">
+              <ScrollReveal direction="right" delay={0.08} className="lg:col-span-6">
                 <HeroIllustration />
-              </div>
+              </ScrollReveal>
             </div>
           </div>
         </section>
@@ -366,10 +366,11 @@ export function LandingPage({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {HOW_IT_WORKS_STEPS.map((step, idx) => {
               const Icon = step.icon;
+              const stepDirs = ['left', 'up', 'down', 'up', 'right'] as const;
               return (
                 <ScrollReveal
                   key={step.num}
-                  direction={idx % 2 === 0 ? 'up' : 'down'}
+                  direction={stepDirs[idx % stepDirs.length]}
                   delay={idx * 0.06}
                   className="h-full"
                 >
@@ -431,10 +432,11 @@ export function LandingPage({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {SERVICE_CATALOG.map((service, idx) => {
               const Icon = SERVICE_ICONS[service.slug] || Sparkles;
+              const serviceDirs = ['left', 'up', 'right', 'left', 'down', 'right'] as const;
               return (
                 <ScrollReveal
                   key={service.slug}
-                  direction={idx % 2 === 0 ? 'up' : 'down'}
+                  direction={serviceDirs[idx % serviceDirs.length]}
                   delay={(idx % 3) * 0.07}
                   className="h-full"
                 >
@@ -524,10 +526,12 @@ export function LandingPage({
           </ScrollReveal>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {visibleCaseStudies.map((cs, idx) => (
+            {visibleCaseStudies.map((cs, idx) => {
+              const caseDirs = ['left', 'up', 'right'] as const;
+              return (
               <ScrollReveal
                 key={cs.slug}
-                direction={idx % 2 === 0 ? 'up' : 'down'}
+                direction={caseDirs[idx % caseDirs.length]}
                 delay={idx * 0.07}
                 className="h-full"
               >
@@ -584,7 +588,8 @@ export function LandingPage({
                   </article>
                 </Tilt3DGlassCard>
               </ScrollReveal>
-            ))}
+              );
+            })}
           </div>
         </section>
 
@@ -606,10 +611,12 @@ export function LandingPage({
             </ScrollReveal>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              {EXPERTISE_PILLARS.map((pillar, idx) => (
+              {EXPERTISE_PILLARS.map((pillar, idx) => {
+                const pillarDirs = ['left', 'up', 'down', 'right'] as const;
+                return (
                 <ScrollReveal
                   key={pillar.title}
-                  direction={idx % 2 === 0 ? 'up' : 'down'}
+                  direction={pillarDirs[idx % pillarDirs.length]}
                   delay={idx * 0.06}
                   className="h-full"
                 >
@@ -622,7 +629,8 @@ export function LandingPage({
                     </div>
                   </Tilt3DGlassCard>
                 </ScrollReveal>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -638,10 +646,12 @@ export function LandingPage({
             </ScrollReveal>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {WORKFLOW_PROFILES.map((profile, idx) => (
+              {WORKFLOW_PROFILES.map((profile, idx) => {
+                const profileDirs = ['left', 'down', 'right'] as const;
+                return (
                 <ScrollReveal
                   key={profile.role}
-                  direction={idx % 2 === 0 ? 'down' : 'up'}
+                  direction={profileDirs[idx % profileDirs.length]}
                   delay={idx * 0.07}
                   className="h-full"
                 >
@@ -666,7 +676,8 @@ export function LandingPage({
                     </div>
                   </div>
                 </ScrollReveal>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>
@@ -682,10 +693,12 @@ export function LandingPage({
           </ScrollReveal>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {SAAS_PLANS.map((plan, idx) => (
+            {SAAS_PLANS.map((plan, idx) => {
+              const planDirs = ['left', 'up', 'right'] as const;
+              return (
               <ScrollReveal
                 key={plan.id}
-                direction={idx % 2 === 0 ? 'up' : 'down'}
+                direction={planDirs[idx % planDirs.length]}
                 delay={idx * 0.07}
                 className="h-full"
               >
@@ -741,7 +754,8 @@ export function LandingPage({
                   </div>
                 </Tilt3DGlassCard>
               </ScrollReveal>
-            ))}
+              );
+            })}
           </div>
 
           {/* Package Comparison Table */}
@@ -812,7 +826,7 @@ export function LandingPage({
             {visibleArticles.map((article, idx) => (
               <ScrollReveal
                 key={article.slug}
-                direction={idx % 2 === 0 ? 'up' : 'down'}
+                direction={idx % 2 === 0 ? 'left' : 'right'}
                 delay={(idx % 2) * 0.07}
                 className="h-full"
               >
