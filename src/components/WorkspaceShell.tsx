@@ -113,7 +113,7 @@ export function WorkspaceShell({
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-2 rounded-lg text-[#AAB9CC] hover:text-white cursor-pointer"
+          className="lg:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-[#AAB9CC] hover:text-white cursor-pointer"
           aria-label="Close navigation menu"
         >
           <X className="w-5 h-5" />
@@ -138,7 +138,7 @@ export function WorkspaceShell({
                     onSelectSection(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`relative w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer whitespace-nowrap ${
+                  className={`relative w-full min-h-[42px] flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-[#42DDF2]/18 text-[#42DDF2] border border-[#42DDF2]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
                       : 'text-[#AAB9CC] hover:text-white hover:bg-white/[0.06] border border-transparent'
@@ -155,12 +155,12 @@ export function WorkspaceShell({
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.id === 'mail' && unreadMailCount > 0 && (
-                    <span className="font-mono-data text-[11px] font-bold text-[#42DDF2]">
+                    <span className="font-mono-data text-[11px] font-bold text-[#42DDF2] tabular-nums">
                       {unreadMailCount}
                     </span>
                   )}
                   {item.id === 'client-requests' && openRequestsBadgeCount > 0 && (
-                    <span className="font-mono-data text-[11px] font-bold text-[#A18BFF]">
+                    <span className="font-mono-data text-[11px] font-bold text-[#A18BFF] tabular-nums">
                       {openRequestsBadgeCount}
                     </span>
                   )}
@@ -188,7 +188,7 @@ export function WorkspaceShell({
           <button
             type="button"
             onClick={onBackHome}
-            className="cf-glass-btn flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium text-[#AAB9CC] hover:text-white cursor-pointer"
+            className="cf-glass-btn flex-1 min-h-[38px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium text-[#AAB9CC] hover:text-white cursor-pointer whitespace-nowrap"
           >
             <Home className="w-3.5 h-3.5" />
             <span>Home</span>
@@ -196,7 +196,7 @@ export function WorkspaceShell({
           <button
             type="button"
             onClick={() => void onLogout()}
-            className="cf-glass-btn flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium text-[#AAB9CC] hover:text-rose-300 cursor-pointer"
+            className="cf-glass-btn flex-1 min-h-[38px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium text-[#AAB9CC] hover:text-rose-300 cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign out</span>
@@ -251,7 +251,7 @@ export function WorkspaceShell({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-[#AAB9CC] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+              className="lg:hidden min-w-[44px] min-h-[44px] -ml-2 inline-flex items-center justify-center rounded-lg text-[#AAB9CC] hover:text-white hover:bg-white/[0.06] cursor-pointer"
               aria-label="Open navigation menu"
             >
               <Menu className="w-5 h-5" />

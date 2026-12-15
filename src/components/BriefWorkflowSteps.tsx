@@ -9,11 +9,13 @@ import {
   FileText,
   GitCompare,
   HelpCircle,
+  Info,
   Loader2,
   Lock,
   Mail,
   Save,
   ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   countResolvedContradictions,
@@ -26,7 +28,10 @@ import {
 import { exportProjectBriefPdf } from '../lib/pdfExport';
 import type {
   AnalysisRecord,
+  ClarificationQuestion,
+  ImpactLevel,
   ProjectRecord,
+  QuestionPriority,
   ScopeVersionRecord,
   StructuredAnalysis,
 } from '../shared/types';
@@ -63,6 +68,35 @@ interface BriefWorkflowStepsProps {
   onGoToStep: (stepId: BriefWorkflowStepId, markCompletedStep?: BriefWorkflowStepId) => void;
   backFromStep2Label?: string;
 }
+
+const IMPACT_LEVEL_LABELS: Record<ImpactLevel, string> = {
+  0: 'None',
+  1: 'Low',
+  2: 'Medium',
+  3: 'High',
+};
+
+const PRIORITY_GROUPS: {
+  priority: QuestionPriority;
+  heading: string;
+  description: string;
+}[] = [
+  {
+    priority: 'HIGH',
+    heading: 'High Priority — Clarify First',
+    description: 'Significant impact on scope, budget, timeline, core functionality, or blockers.',
+  },
+  {
+    priority: 'MEDIUM',
+    heading: 'Medium Priority — Clarify Before Finalizing Scope',
+    description: 'Important operational details that refine architecture or integrations.',
+  },
+  {
+    priority: 'LOW',
+    heading: 'Low Priority — Helpful Follow-Ups',
+    description: 'Minor preferences or details unlikely to shift core scope or timeline.',
+  },
+];
 
 export function BriefWorkflowSteps({
   currentStep,
@@ -125,6 +159,63 @@ export function BriefWorkflowSteps({
     });
   };
 
+  const updateQuestionAnswer = (questionId: string, answerText: string) => {
+    const nextQuestions: ClarificationQuestion[] = draftAnalysis.clarificationQuestions.map((q) => {
+      if (q.id !== questionId) return q;
+      const trimmed = answerText;
+      return {
+        ...q,
+        clientAnswer: trimmed,
+        status: trimmed.trim() ? 'ANSWERED' : resolvedIds.includes(q.id) ? 'ANSWERED' : 'OPEN',
+        answeredAt: trimmed.trim() ? new Date().toISOString() : null,
+      };
+    });
+    onChangeDraftAnalysis({
+      ...draftAnalysis,
+      clarificationQuestions: nextQuestions,
+    });
+  };
+
+  const updateContradictionClarification = (
+    contradictionId: string,
+    chosenOption: 'A' | 'B' | 'CUSTOM',
+    clarificationText: string,
+  ) => {
+    const nextContradictions = draftAnalysis.contradictions.map((c) => {
+      if (c.id !== contradictionId) return c;
+      const sideA = c.statementA || c.firstStatement;
+      const sideB = c.statementB || c.secondStatement;
+      const summary =
+        chosenOption === 'A'
+          ? `Client confirmed Statement A: ${sideA}`
+          : chosenOption === 'B'
+            ? `Client confirmed Statement B: ${sideB}`
+            : clarificationText || 'Client clarified custom direction.';
+
+      return {
+        ...c,
+        status: 'RESOLVED' as const,
+        resolution: {
+          resolvedByClient: true as const,
+          chosenOption,
+          clarificationText: clarificationText || summary,
+          clarifiedInstructionSummary: summary,
+          resolvedAt: new Date().toISOString(),
+        },
+      };
+    });
+
+    onChangeDraftAnalysis({
+      ...draftAnalysis,
+      contradictions: nextContradictions,
+    });
+
+    const resolutionKey = getContradictionResolutionKey(contradictionId);
+    if (!resolvedIds.includes(resolutionKey)) {
+      onToggleResolvedId(resolutionKey);
+    }
+  };
+
   if (currentStep === 2) {
     return (
       <div className="space-y-5">
@@ -136,15 +227,15 @@ export function BriefWorkflowSteps({
                 Step 2: Review Extracted Requirements ({totalReqs})
               </h3>
               <p className="text-xs sm:text-sm text-[#AAB9CC] mt-0.5">
-                Verify every requirement against its exact client quotation, refine wording if
-                needed, and check the confirmed items you want included in the project scope.
+                Compare each requirement against its exact client quotation, check whether the quote
+                actually supports the requirement, and select confirmed items for scope.
               </p>
             </div>
 
             <button
               type="button"
               onClick={() => setShowSourceText((prev) => !prev)}
-              className="cf-glass-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-white cursor-pointer self-start shrink-0"
+              className="cf-glass-btn inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium text-white cursor-pointer self-start shrink-0 whitespace-nowrap"
             >
               <FileText className="w-3.5 h-3.5 text-[#42DDF2]" />
               <span>{showSourceText ? 'Hide Original Request' : 'Inspect Original Request'}</span>
@@ -153,41 +244,48 @@ export function BriefWorkflowSteps({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
             <div className="cf-card-secondary rounded-xl px-3.5 py-2.5">
-              <div className="font-mono-data text-base font-bold text-emerald-300">
+              <div className="font-mono-data text-base font-bold text-emerald-300 tabular-nums">
                 {confirmedCount}
               </div>
               <div className="text-[#AAB9CC]">Confirmed</div>
             </div>
             <div className="cf-card-secondary rounded-xl px-3.5 py-2.5">
-              <div className="font-mono-data text-base font-bold text-[#42DDF2]">
+              <div className="font-mono-data text-base font-bold text-[#42DDF2] tabular-nums">
                 {verifiedCount}
               </div>
               <div className="text-[#AAB9CC]">Quote Verified</div>
             </div>
             <div className="cf-card-secondary rounded-xl px-3.5 py-2.5">
-              <div className="font-mono-data text-base font-bold text-rose-300">
+              <div className="font-mono-data text-base font-bold text-rose-300 tabular-nums">
                 {unverifiedCount + mismatchCount}
               </div>
               <div className="text-[#AAB9CC]">Needs Verification</div>
             </div>
             <div className="cf-card-secondary rounded-xl px-3.5 py-2.5">
-              <div className="font-mono-data text-base font-bold text-[#A18BFF]">
+              <div className="font-mono-data text-base font-bold text-[#A18BFF] tabular-nums">
                 {conditionalCount}
               </div>
               <div className="text-[#AAB9CC]">Conditional / Maybe</div>
             </div>
           </div>
 
+          {/* Distinct Verbatim vs Semantic Support Explainer */}
           <div className="rounded-xl bg-[#071321]/65 border border-white/10 px-4 py-3 text-xs text-[#AAB9CC] flex items-start gap-2.5">
             <ClipboardList className="w-4 h-4 text-[#42DDF2] shrink-0 mt-0.5" />
-            <div className="space-y-1">
+            <div className="space-y-1 leading-relaxed">
               <div>
-                <strong className="text-white">How verification works:</strong>{' '}
-                <span className="text-[#42DDF2]">QUOTE VERIFIED</span> means the quote matches the
-                client&apos;s exact words.{' '}
-                <span className="text-rose-300">UNVERIFIED QUOTE</span> or{' '}
-                <span className="text-amber-300">MISMATCH SUSPECTED</span> items are automatically
-                blocked from remaining CONFIRMED until you clarify them.
+                <strong className="text-white">Verbatim Quote Check vs. Meaning Review:</strong>{' '}
+                <span className="text-[#42DDF2] font-semibold">QUOTE VERIFIED</span> proves those
+                exact words exist in the client&apos;s text —{' '}
+                <strong className="text-white">
+                  it does not automatically prove semantic support
+                </strong>
+                . Always review whether the quote genuinely supports the requirement.
+              </div>
+              <div>
+                <span className="text-rose-300 font-semibold">UNVERIFIED QUOTE</span> or{' '}
+                <span className="text-amber-300 font-semibold">MISMATCH SUSPECTED</span> items are
+                blocked from remaining CONFIRMED until clarified with the client.
               </div>
             </div>
           </div>
@@ -220,6 +318,9 @@ export function BriefWorkflowSteps({
             {draftAnalysis.requirements.map((req, index) => {
               const verification = describeRequirementVerification(req);
               const isSelectedForScope = selectedScopeReqIds.includes(req.id);
+              const needsHumanSemanticCheck =
+                req.semanticSupportStatus === 'QUOTE_MATCHES_NEEDS_REVIEW' ||
+                (!req.semanticVerified && req.evidenceVerified);
 
               return (
                 <div
@@ -256,13 +357,19 @@ export function BriefWorkflowSteps({
                         tone={verification.quoteTone}
                         title={verification.quoteTooltip}
                       />
-                      {verification.semanticWarningLabel && (
+                      {verification.semanticWarningLabel ? (
                         <StatusTag
                           label={verification.semanticWarningLabel}
                           tone="amber"
                           title={verification.semanticWarningTooltip || undefined}
                         />
-                      )}
+                      ) : needsHumanSemanticCheck ? (
+                        <StatusTag
+                          label="HUMAN REVIEW REQUIRED"
+                          tone="slate"
+                          title="Quote wording exists verbatim, but a human should confirm the quote genuinely means this requirement."
+                        />
+                      ) : null}
                       {req.isConditional && (
                         <StatusTag
                           label={`CONDITIONAL${req.conditionalTrigger ? ` (${req.conditionalTrigger})` : ''}`}
@@ -292,7 +399,7 @@ export function BriefWorkflowSteps({
 
                   {req.evidenceQuotation ? (
                     <div className="text-xs text-[#AAB9CC] bg-[#071321]/60 rounded-xl px-3.5 py-2.5 border border-slate-400/15">
-                      <span className="text-slate-400 font-medium">Client quote: </span>
+                      <span className="text-slate-400 font-medium">Exact client quotation: </span>
                       <span className="italic text-slate-200">&ldquo;{req.evidenceQuotation}&rdquo;</span>
                     </div>
                   ) : (
@@ -316,7 +423,7 @@ export function BriefWorkflowSteps({
           <button
             type="button"
             onClick={() => onGoToStep(1)}
-            className="cf-glass-btn inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer"
+            className="cf-glass-btn inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{backFromStep2Label}</span>
@@ -327,7 +434,7 @@ export function BriefWorkflowSteps({
               type="button"
               onClick={() => void onSaveChanges()}
               disabled={saving}
-              className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+              className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               {saving ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -340,7 +447,7 @@ export function BriefWorkflowSteps({
             <button
               type="button"
               onClick={() => onGoToStep(3, 2)}
-              className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer"
+              className="cf-cyan-btn inline-flex items-center gap-2 min-h-[40px] px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap"
             >
               <span>Continue to Next Step</span>
               <ArrowRight className="w-4 h-4" />
@@ -362,8 +469,9 @@ export function BriefWorkflowSteps({
                 <span>Step 3: Resolve Contradictions ({contradictionCount})</span>
               </h3>
               <p className="text-xs sm:text-sm text-[#AAB9CC] mt-0.5">
-                Compare conflicting statements from the client request and mark each one as
-                reviewed once you decide which direction applies or add a clarification note.
+                Both conflicting statements are preserved side by side with exact quotations.
+                Nothing is overwritten or auto-selected — contradictions stay unresolved until the
+                client clarifies.
               </p>
             </div>
             {contradictionCount > 0 && (
@@ -379,25 +487,36 @@ export function BriefWorkflowSteps({
               <CheckCircle2 className="w-7 h-7 text-emerald-300 mx-auto" />
               <h4 className="text-sm font-semibold text-white">No contradictions detected</h4>
               <p className="text-xs text-[#AAB9CC] max-w-md mx-auto">
-                The client&apos;s statements did not directly conflict with each other. Continue to
-                Step 4 to review clarification questions.
+                No directly conflicting statements were found in this request. Continue to Step 4 to
+                review prioritized clarification questions.
               </p>
             </div>
           ) : (
             <div className="space-y-4">
               {draftAnalysis.contradictions.map((c) => {
-                const resolved = isContradictionResolved(resolvedIds, c.id);
+                const resolved =
+                  c.status === 'RESOLVED' || isContradictionResolved(resolvedIds, c.id);
                 const resolutionKey = getContradictionResolutionKey(c.id);
+                const statementA = c.statementA || c.firstStatement;
+                const statementB = c.statementB || c.secondStatement;
+                const quoteA = c.quotationA ?? c.firstEvidenceQuotation;
+                const quoteB = c.quotationB ?? c.secondEvidenceQuotation;
+                const quoteAVerified = c.firstQuoteVerified || c.evidenceStatusA === 'VERIFIED';
+                const quoteBVerified = c.secondQuoteVerified || c.evidenceStatusB === 'VERIFIED';
+
                 return (
                   <div
                     key={c.id}
-                    className={`cf-card-secondary rounded-2xl p-4 sm:p-5 space-y-3 border ${
-                      resolved ? 'border-emerald-400/35 opacity-85' : 'border-amber-400/30'
+                    className={`cf-card-secondary rounded-2xl p-4 sm:p-5 space-y-3.5 border ${
+                      resolved ? 'border-emerald-400/35' : 'border-amber-400/30'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono-data text-xs text-[#AAB9CC]">{c.id}</span>
+                        {c.category && (
+                          <StatusTag label={c.category.toUpperCase()} tone="purple" />
+                        )}
                         <StatusTag
                           label={
                             c.sourceQuotesVerified
@@ -407,7 +526,7 @@ export function BriefWorkflowSteps({
                           tone={c.sourceQuotesVerified ? 'cyan' : 'rose'}
                         />
                         <StatusTag
-                          label={resolved ? 'MARKED RESOLVED' : 'NEEDS DECISION'}
+                          label={resolved ? 'RESOLVED' : 'OPEN — AWAITING CLIENT'}
                           tone={resolved ? 'emerald' : 'amber'}
                         />
                       </div>
@@ -423,46 +542,102 @@ export function BriefWorkflowSteps({
                       </label>
                     </div>
 
+                    {/* Side-by-side preserved conflicting statements */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                       <div className="rounded-xl bg-[#071321]/65 p-3.5 space-y-1.5 border border-white/10">
-                        <div className="font-semibold text-white">
-                          Statement A ({c.firstQuoteVerified ? 'Exact quote' : 'Unverified'})
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white">Statement A</span>
+                          <span
+                            className={`text-[11px] font-mono-data ${
+                              quoteAVerified ? 'text-[#42DDF2]' : 'text-rose-300'
+                            }`}
+                          >
+                            {quoteAVerified ? 'Exact quote verified' : 'Unverified quote'}
+                          </span>
                         </div>
-                        <div className="text-[#AAB9CC]">{c.firstStatement}</div>
-                        {c.firstEvidenceQuotation && (
-                          <div className="italic text-slate-300">
-                            &ldquo;{c.firstEvidenceQuotation}&rdquo;
+                        <div className="text-slate-200">{statementA}</div>
+                        {quoteA && (
+                          <div className="italic text-[#AAB9CC] pt-1 border-t border-white/10">
+                            &ldquo;{quoteA}&rdquo;
                           </div>
                         )}
                       </div>
 
                       <div className="rounded-xl bg-[#071321]/65 p-3.5 space-y-1.5 border border-white/10">
-                        <div className="font-semibold text-white">
-                          Statement B ({c.secondQuoteVerified ? 'Exact quote' : 'Unverified'})
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white">Statement B</span>
+                          <span
+                            className={`text-[11px] font-mono-data ${
+                              quoteBVerified ? 'text-[#42DDF2]' : 'text-rose-300'
+                            }`}
+                          >
+                            {quoteBVerified ? 'Exact quote verified' : 'Unverified quote'}
+                          </span>
                         </div>
-                        <div className="text-[#AAB9CC]">{c.secondStatement}</div>
-                        {c.secondEvidenceQuotation && (
-                          <div className="italic text-slate-300">
-                            &ldquo;{c.secondEvidenceQuotation}&rdquo;
+                        <div className="text-slate-200">{statementB}</div>
+                        {quoteB && (
+                          <div className="italic text-[#AAB9CC] pt-1 border-t border-white/10">
+                            &ldquo;{quoteB}&rdquo;
                           </div>
                         )}
                       </div>
                     </div>
 
-                    <p className="text-xs text-[#AAB9CC]">{c.explanation}</p>
+                    <div className="text-xs text-[#AAB9CC]">
+                      <span className="font-semibold text-white">Why these conflict: </span>
+                      <span>{c.explanation}</span>
+                    </div>
+
                     <div className="text-xs text-[#42DDF2] bg-[#42DDF2]/10 rounded-lg px-3 py-2 border border-[#42DDF2]/25">
-                      <span className="font-semibold">Suggested question for client: </span>
+                      <span className="font-semibold">Clarification question for client: </span>
                       <span>{c.clarificationQuestion}</span>
+                    </div>
+
+                    {/* Non-destructive client resolution recorder */}
+                    <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-[#AAB9CC]">
+                        {c.resolution
+                          ? `Recorded clarification: ${c.resolution.clarifiedInstructionSummary}`
+                          : 'Record which direction the client confirmed (preserves both original quotes):'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => updateContradictionClarification(c.id, 'A', statementA)}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                            c.resolution?.chosenOption === 'A'
+                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                              : 'bg-white/[0.04] border-white/15 text-[#AAB9CC] hover:text-white'
+                          }`}
+                        >
+                          Client chose A
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateContradictionClarification(c.id, 'B', statementB)}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                            c.resolution?.chosenOption === 'B'
+                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                              : 'bg-white/[0.04] border-white/15 text-[#AAB9CC] hover:text-white'
+                          }`}
+                        >
+                          Client chose B
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
               })}
 
               <div className="space-y-1.5 pt-1">
-                <label className="block text-xs font-medium text-[#AAB9CC]">
+                <label
+                  htmlFor="contradiction-resolution-notes"
+                  className="block text-xs font-medium text-[#AAB9CC]"
+                >
                   Contradiction Resolution &amp; Internal Notes
                 </label>
                 <textarea
+                  id="contradiction-resolution-notes"
                   rows={3}
                   maxLength={10000}
                   value={internalNotes}
@@ -479,7 +654,7 @@ export function BriefWorkflowSteps({
           <button
             type="button"
             onClick={() => onGoToStep(2)}
-            className="cf-glass-btn inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer"
+            className="cf-glass-btn inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Step 2: Review Requirements</span>
@@ -490,7 +665,7 @@ export function BriefWorkflowSteps({
               type="button"
               onClick={() => void onSaveChanges()}
               disabled={saving}
-              className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+              className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               {saving ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -503,7 +678,7 @@ export function BriefWorkflowSteps({
             <button
               type="button"
               onClick={() => onGoToStep(4, 3)}
-              className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer"
+              className="cf-cyan-btn inline-flex items-center gap-2 min-h-[40px] px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap"
             >
               <span>Continue to Next Step</span>
               <ArrowRight className="w-4 h-4" />
@@ -515,13 +690,17 @@ export function BriefWorkflowSteps({
   }
 
   if (currentStep === 4) {
+    const decisionDisclaimer =
+      draftAnalysis.prioritizationModel?.decisionSupportDisclaimer ||
+      'Priority reflects project decision impact across scope, budget, timeline, functionality, and dependencies — it is not a guaranteed cost or schedule estimate.';
+
     return (
       <div className="space-y-5">
-        <div className="cf-card rounded-2xl p-5 sm:p-6 space-y-2">
+        <div className="cf-card rounded-2xl p-5 sm:p-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
               <HelpCircle className="w-5 h-5 text-[#42DDF2]" />
-              <span>Step 4: Answer Clarification Questions ({questionCount})</span>
+              <span>Step 4: Answer Important Questions ({questionCount})</span>
             </h3>
             {questionCount > 0 && (
               <StatusTag
@@ -531,62 +710,160 @@ export function BriefWorkflowSteps({
             )}
           </div>
           <p className="text-xs sm:text-sm text-[#AAB9CC]">
-            Check off questions once answered by the client, inspect missing project categories, and
-            capture internal answers or risk notes before generating your final brief.
+            Questions are ordered by impact (HIGH, MEDIUM, LOW) so you ask decision-blocking
+            questions first before locking scope.
           </p>
+          <div className="rounded-xl bg-[#071321]/65 border border-white/10 px-3.5 py-2.5 flex items-start gap-2 text-xs text-[#AAB9CC]">
+            <Info className="w-4 h-4 text-[#42DDF2] shrink-0 mt-0.5" />
+            <span>{decisionDisclaimer}</span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="cf-card rounded-2xl p-6 space-y-4">
-            <h4 className="text-sm font-semibold text-white">Clarification Questions</h4>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-8 space-y-5">
             {draftAnalysis.clarificationQuestions.length === 0 ? (
-              <div className="cf-card-secondary rounded-xl p-5 text-center space-y-1.5">
+              <div className="cf-card rounded-2xl p-6 text-center space-y-1.5">
                 <CheckCircle2 className="w-6 h-6 text-emerald-300 mx-auto" />
-                <p className="text-xs font-medium text-white">No open clarification questions</p>
+                <p className="text-sm font-medium text-white">No open clarification questions</p>
                 <p className="text-xs text-[#AAB9CC]">
-                  You can still add private delivery notes on the right or generate your project
-                  brief.
+                  You can still add private delivery notes on the right or continue to generate your
+                  final brief.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {draftAnalysis.clarificationQuestions.map((q) => {
-                  const isResolved = resolvedIds.includes(q.id);
-                  return (
-                    <div
-                      key={q.id}
-                      className={`cf-card-secondary rounded-xl p-3.5 space-y-1.5 text-xs border border-white/10 ${
-                        isResolved ? 'opacity-70' : ''
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <label className="inline-flex items-start gap-2 font-medium text-white cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={isResolved}
-                            onChange={() => onToggleResolvedId(q.id)}
-                            className="rounded border-slate-500 bg-[#071321] mt-0.5"
-                          />
-                          <span className={isResolved ? 'line-through' : ''}>
-                            {q.questionText}
-                          </span>
-                        </label>
-                        <StatusTag label={q.priority} tone={priorityTone(q.priority)} />
+              PRIORITY_GROUPS.map((group) => {
+                const items = draftAnalysis.clarificationQuestions.filter(
+                  (q) => q.priority === group.priority,
+                );
+                if (items.length === 0) return null;
+
+                return (
+                  <section key={group.priority} className="cf-card rounded-2xl p-5 sm:p-6 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-white">{group.heading}</h4>
+                        <p className="text-xs text-[#AAB9CC]">{group.description}</p>
                       </div>
-                      <p className="text-[#AAB9CC] pl-6">{q.reason}</p>
+                      <StatusTag
+                        label={`${group.priority} (${items.length})`}
+                        tone={priorityTone(group.priority)}
+                      />
                     </div>
-                  );
-                })}
-              </div>
+
+                    <div className="space-y-3">
+                      {items.map((q) => {
+                        const isResolved =
+                          q.status === 'ANSWERED' || resolvedIds.includes(q.id);
+                        const scores = q.impactScores || {
+                          scopeImpact: q.scopeImpact ?? 0,
+                          budgetImpact: q.budgetImpact ?? 0,
+                          timelineImpact: q.timelineImpact ?? 0,
+                          functionalityImpact: q.functionalityImpact ?? 0,
+                          dependencyImpact: q.dependencyImpact ?? 0,
+                        };
+                        const hasImpactBreakdown =
+                          Boolean(q.impactScores) ||
+                          q.scopeImpact !== undefined ||
+                          q.budgetImpact !== undefined;
+
+                        return (
+                          <div
+                            key={q.id}
+                            className={`cf-card-secondary rounded-xl p-4 space-y-2.5 text-xs border border-white/10 ${
+                              isResolved ? 'opacity-80 border-emerald-400/30' : ''
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <label className="inline-flex items-start gap-2.5 font-semibold text-white cursor-pointer flex-1">
+                                <input
+                                  type="checkbox"
+                                  checked={isResolved}
+                                  onChange={() => onToggleResolvedId(q.id)}
+                                  className="rounded border-slate-500 bg-[#071321] mt-0.5"
+                                />
+                                <span className={isResolved ? 'line-through text-slate-300' : ''}>
+                                  {q.questionText}
+                                </span>
+                              </label>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {q.blocksDependentDecision && (
+                                  <StatusTag label="BLOCKS DECISION" tone="rose" />
+                                )}
+                                <StatusTag label={q.priority} tone={priorityTone(q.priority)} />
+                              </div>
+                            </div>
+
+                            <div className="pl-6 space-y-2">
+                              <div className="text-[#AAB9CC]">
+                                <strong className="text-slate-200">Why this matters: </strong>
+                                <span>{q.priorityExplanation || q.reason}</span>
+                              </div>
+
+                              {q.consequenceIfUnanswered && (
+                                <div className="text-amber-200/90 bg-amber-500/10 rounded-lg px-3 py-2 border border-amber-400/20">
+                                  <strong>If left unanswered: </strong>
+                                  <span>{q.consequenceIfUnanswered}</span>
+                                </div>
+                              )}
+
+                              {hasImpactBreakdown && (
+                                <div className="text-[11px] font-mono-data text-[#AAB9CC] tabular-nums">
+                                  Impact — Scope:{' '}
+                                  <span className="text-white">
+                                    {IMPACT_LEVEL_LABELS[scores.scopeImpact as ImpactLevel]}
+                                  </span>{' '}
+                                  · Budget:{' '}
+                                  <span className="text-white">
+                                    {IMPACT_LEVEL_LABELS[scores.budgetImpact as ImpactLevel]}
+                                  </span>{' '}
+                                  · Timeline:{' '}
+                                  <span className="text-white">
+                                    {IMPACT_LEVEL_LABELS[scores.timelineImpact as ImpactLevel]}
+                                  </span>{' '}
+                                  · Functionality:{' '}
+                                  <span className="text-white">
+                                    {IMPACT_LEVEL_LABELS[scores.functionalityImpact as ImpactLevel]}
+                                  </span>{' '}
+                                  · Dependency:{' '}
+                                  <span className="text-white">
+                                    {IMPACT_LEVEL_LABELS[scores.dependencyImpact as ImpactLevel]}
+                                  </span>
+                                </div>
+                              )}
+
+                              <div>
+                                <label
+                                  htmlFor={`question-answer-${q.id}`}
+                                  className="block text-[11px] text-[#AAB9CC] mb-1"
+                                >
+                                  Client Answer / Clarification Record
+                                </label>
+                                <input
+                                  id={`question-answer-${q.id}`}
+                                  type="text"
+                                  value={q.clientAnswer || ''}
+                                  onChange={(e) => updateQuestionAnswer(q.id, e.target.value)}
+                                  placeholder="Type client response once confirmed..."
+                                  className="cf-glass-input w-full rounded-lg px-3 py-1.5 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })
             )}
 
             {draftAnalysis.missingInformation.length > 0 && (
-              <div className="pt-3 border-t border-white/10 space-y-2.5">
+              <div className="cf-card rounded-2xl p-5 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
                   <AlertTriangle className="w-4 h-4" />
                   <span>Missing Information Areas ({draftAnalysis.missingInformation.length})</span>
                 </div>
-                <div className="space-y-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {draftAnalysis.missingInformation.map((m, idx) => (
                     <div key={idx} className="cf-card-secondary rounded-xl p-3 text-xs space-y-1">
                       <div className="font-semibold text-amber-200">{m.category}</div>
@@ -599,16 +876,20 @@ export function BriefWorkflowSteps({
             )}
           </div>
 
-          <div className="cf-card rounded-2xl p-6 space-y-3">
-            <h4 className="text-sm font-semibold text-white">
+          <div className="lg:col-span-4 cf-card rounded-2xl p-6 space-y-3 self-start">
+            <label
+              htmlFor="clarification-internal-notes"
+              className="block text-sm font-semibold text-white"
+            >
               Client Answers &amp; Private Freelancer Notes
-            </h4>
+            </label>
             <p className="text-xs text-[#AAB9CC]">
               Document answers received from the client, technical assumptions, or margin buffers.
               Notes stay private unless you explicitly include them when exporting PDFs.
             </p>
             <textarea
-              rows={10}
+              id="clarification-internal-notes"
+              rows={12}
               maxLength={10000}
               value={internalNotes}
               onChange={(e) => onChangeInternalNotes(e.target.value)}
@@ -622,7 +903,7 @@ export function BriefWorkflowSteps({
           <button
             type="button"
             onClick={() => onGoToStep(3)}
-            className="cf-glass-btn inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer"
+            className="cf-glass-btn inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Step 3: Resolve Contradictions</span>
@@ -633,7 +914,7 @@ export function BriefWorkflowSteps({
               type="button"
               onClick={() => void onSaveChanges()}
               disabled={saving}
-              className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+              className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               {saving ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -646,7 +927,7 @@ export function BriefWorkflowSteps({
             <button
               type="button"
               onClick={() => onGoToStep(5, 4)}
-              className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer"
+              className="cf-cyan-btn inline-flex items-center gap-2 min-h-[40px] px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap"
             >
               <span>Generate Project Brief</span>
               <ArrowRight className="w-4 h-4" />
@@ -659,9 +940,17 @@ export function BriefWorkflowSteps({
 
   // Step 5: Review Final Brief
   const unresolvedHighQuestions = draftAnalysis.clarificationQuestions.filter(
-    (q) => q.priority === 'HIGH' && !resolvedIds.includes(q.id),
+    (q) => q.priority === 'HIGH' && q.status !== 'ANSWERED' && !resolvedIds.includes(q.id),
+  ).length;
+  const openQuestionsTotal = draftAnalysis.clarificationQuestions.filter(
+    (q) => q.status !== 'ANSWERED' && !resolvedIds.includes(q.id),
   ).length;
   const unresolvedContradictions = contradictionCount - resolvedContradictionsCount;
+  const hasUnresolvedItems =
+    unverifiedCount > 0 ||
+    mismatchCount > 0 ||
+    unresolvedContradictions > 0 ||
+    unresolvedHighQuestions > 0;
 
   return (
     <div className="space-y-6">
@@ -673,8 +962,8 @@ export function BriefWorkflowSteps({
               Step 5: Review Final Brief — {project.projectName}
             </h3>
             <p className="text-xs sm:text-sm text-[#AAB9CC] mt-0.5">
-              Review verification warnings, save your edited brief, lock an approved scope baseline,
-              or export a client-ready PDF.
+              Review confirmed items, unresolved warnings, and explicit approval requirements before
+              locking scope or sharing with the client.
             </p>
           </div>
 
@@ -683,7 +972,7 @@ export function BriefWorkflowSteps({
               <button
                 type="button"
                 onClick={() => onOpenMail(project.projectId)}
-                className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
               >
                 <Mail className="w-3.5 h-3.5 text-[#A18BFF]" />
                 <span>Mail Client</span>
@@ -693,7 +982,7 @@ export function BriefWorkflowSteps({
             <button
               type="button"
               onClick={handleExportPdf}
-              className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+              className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5 text-[#42DDF2]" />
               <span>Export Brief PDF</span>
@@ -703,7 +992,7 @@ export function BriefWorkflowSteps({
               type="button"
               onClick={() => void onSaveChanges()}
               disabled={saving}
-              className="cf-cyan-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60"
+              className="cf-cyan-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               {saving ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -726,15 +1015,67 @@ export function BriefWorkflowSteps({
         </label>
       </div>
 
-      {/* Readiness & Verification Warnings */}
-      {(unverifiedCount > 0 ||
-        mismatchCount > 0 ||
-        unresolvedContradictions > 0 ||
-        unresolvedHighQuestions > 0) && (
+      {/* Distinct 3-Status Overview Strip */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="cf-card rounded-2xl p-4 border border-emerald-400/25 space-y-1">
+          <div className="text-xs font-mono-data text-emerald-300 font-semibold">
+            1. CONFIRMED ITEMS
+          </div>
+          <div className="text-lg font-bold text-white tabular-nums">
+            {selectedScopeReqIds.length} Selected for Scope
+          </div>
+          <p className="text-xs text-[#AAB9CC]">
+            Requirements reviewed and chosen for your project baseline.
+          </p>
+        </div>
+
+        <div
+          className={`cf-card rounded-2xl p-4 border space-y-1 ${
+            hasUnresolvedItems || openQuestionsTotal > 0
+              ? 'border-amber-400/35'
+              : 'border-white/10'
+          }`}
+        >
+          <div className="text-xs font-mono-data text-amber-300 font-semibold">
+            2. UNRESOLVED ITEMS
+          </div>
+          <div className="text-lg font-bold text-white tabular-nums">
+            {unresolvedContradictions} Contradictions · {openQuestionsTotal} Questions
+          </div>
+          <p className="text-xs text-[#AAB9CC]">
+            {hasUnresolvedItems
+              ? 'Resolve remaining blockers or unverified items before locking scope.'
+              : 'No unresolved contradictions or high-priority blockers.'}
+          </p>
+        </div>
+
+        <div
+          className={`cf-card rounded-2xl p-4 border space-y-1 ${
+            activeScopeVersion ? 'border-emerald-400/35' : 'border-[#42DDF2]/30'
+          }`}
+        >
+          <div className="text-xs font-mono-data text-[#42DDF2] font-semibold">
+            3. APPROVAL STATUS
+          </div>
+          <div className="text-lg font-bold text-white tabular-nums">
+            {activeScopeVersion
+              ? `Approved Baseline v${activeScopeVersion.versionNumber}`
+              : 'Human Approval Required'}
+          </div>
+          <p className="text-xs text-[#AAB9CC]">
+            {activeScopeVersion
+              ? 'Scope baseline is explicitly locked and protected.'
+              : 'AI never auto-approves scope. Explicitly approve and lock below when ready.'}
+          </p>
+        </div>
+      </div>
+
+      {/* Unresolved Items Needing Attention */}
+      {hasUnresolvedItems && (
         <div className="rounded-2xl bg-amber-500/10 border border-amber-400/35 p-4 sm:p-5 space-y-2 text-xs">
           <div className="flex items-center gap-2 font-semibold text-amber-200 text-sm">
             <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>Items Needing Attention Before Final Client Sign-Off</span>
+            <span>Unresolved Items Requiring Clarification Before Final Approval</span>
           </div>
           <ul className="space-y-1 text-amber-100/90 list-disc pl-5">
             {unverifiedCount > 0 && (
@@ -834,7 +1175,7 @@ export function BriefWorkflowSteps({
         <div className="cf-card rounded-2xl p-6 space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-semibold text-white">
-              Selected Scope Items ({selectedScopeReqIds.length})
+              Confirmed Scope Items ({selectedScopeReqIds.length})
             </h4>
             <button
               type="button"
@@ -898,13 +1239,21 @@ export function BriefWorkflowSteps({
       <div className="cf-card rounded-2xl p-6 border border-[#42DDF2]/30 space-y-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
           <Lock className="w-4 h-4 text-[#42DDF2]" />
-          <span>Lock Approved Scope Baseline</span>
+          <span>Explicit Scope Approval Required — Lock Approved Scope Baseline</span>
         </div>
-        <p className="text-xs text-[#AAB9CC]">
-          Locking a baseline creates Scope Version v{nextScopeVersionNumber} in Supabase so AI
-          Scope Guard can detect out-of-scope client requests later.
+        <p className="text-xs text-[#AAB9CC] flex items-start gap-2">
+          <ShieldCheck className="w-4 h-4 text-[#42DDF2] shrink-0 mt-0.5" />
+          <span>
+            ClarityFlow never approves scope automatically. Review the items above with your client,
+            then explicitly approve Scope Version v{nextScopeVersionNumber} so AI Scope Guard can
+            flag future out-of-scope requests.
+          </span>
         </p>
+        <label htmlFor="scope-approval-notes" className="sr-only">
+          Baseline approval note
+        </label>
         <input
+          id="scope-approval-notes"
           type="text"
           value={scopeNotes}
           onChange={(e) => onChangeScopeNotes(e.target.value)}
@@ -916,7 +1265,7 @@ export function BriefWorkflowSteps({
           type="button"
           onClick={() => void onApproveScopeBaseline()}
           disabled={lockingScope}
-          className="cf-cyan-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60"
+          className="cf-cyan-btn inline-flex items-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
         >
           {lockingScope ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -934,17 +1283,17 @@ export function BriefWorkflowSteps({
         <button
           type="button"
           onClick={() => onGoToStep(4)}
-          className="cf-glass-btn inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium text-white cursor-pointer"
+          className="cf-glass-btn inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Step 4: Answer Clarification Questions</span>
+          <span>Back to Step 4: Answer Important Questions</span>
         </button>
 
         <div className="flex flex-wrap items-center gap-2.5 justify-end">
           <button
             type="button"
             onClick={handleExportPdf}
-            className="cf-glass-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer"
+            className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-[#42DDF2]" />
             <span>Export Brief PDF</span>
@@ -953,7 +1302,7 @@ export function BriefWorkflowSteps({
             type="button"
             onClick={() => void onSaveChanges()}
             disabled={saving}
-            className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
+            className="cf-cyan-btn inline-flex items-center gap-2 min-h-[40px] px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             <span>Save Final Brief</span>

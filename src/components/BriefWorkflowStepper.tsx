@@ -17,10 +17,10 @@ export function BriefWorkflowStepper({
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-xs font-mono-data uppercase tracking-wider text-[#42DDF2] font-semibold">
+          <span className="text-xs font-mono-data uppercase tracking-wider text-[#42DDF2] font-semibold tabular-nums">
             Step {guidance.currentStep.id} of {guidance.totalCount}: {guidance.currentStep.title}
           </span>
-          <span className="text-xs text-[#AAB9CC]">
+          <span className="text-xs text-[#AAB9CC] tabular-nums">
             · {guidance.completedCount} of {guidance.totalCount} completed
           </span>
         </div>
@@ -29,7 +29,7 @@ export function BriefWorkflowStepper({
           <button
             type="button"
             onClick={() => onSelectStep(guidance.previousStep!.id)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#AAB9CC] hover:text-[#42DDF2] transition-colors cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-[#AAB9CC] hover:text-[#42DDF2] transition-colors cursor-pointer self-start sm:self-auto"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>
@@ -62,7 +62,7 @@ export function BriefWorkflowStepper({
                     ? 'Complete Step 1 (Analyze Client Request) to unlock this step.'
                     : `Jump to Step ${step.id}: ${step.title}`
                 }
-                className={`w-full text-left rounded-xl p-3 border transition-all flex items-start gap-2.5 h-full ${
+                className={`w-full min-h-[56px] text-left rounded-xl p-3 border transition-all flex items-start gap-2.5 h-full ${
                   isCurrent
                     ? 'bg-[#42DDF2]/16 border-[#42DDF2]/60 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] cursor-pointer'
                     : isCompleted
@@ -73,7 +73,7 @@ export function BriefWorkflowStepper({
                 }`}
               >
                 <span
-                  className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-mono-data font-bold shrink-0 mt-0.5 ${
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-mono-data font-bold tabular-nums shrink-0 mt-0.5 ${
                     isCurrent
                       ? 'bg-[#42DDF2] text-[#071321]'
                       : isCompleted
@@ -93,7 +93,7 @@ export function BriefWorkflowStepper({
                 </span>
 
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold leading-snug truncate">
+                  <div className="text-xs font-semibold leading-snug">
                     {step.title}
                   </div>
                   <div className="text-[11px] mt-0.5 leading-tight opacity-85">

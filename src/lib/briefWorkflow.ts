@@ -20,25 +20,25 @@ export const BRIEF_WORKFLOW_STEPS: readonly BriefWorkflowStepDef[] = [
     id: 2,
     title: 'Review Requirements',
     shortTitle: 'Requirements',
-    actionSummary: 'Check each extracted requirement against its verbatim quote and verification status.',
+    actionSummary: 'Verify each extracted requirement against its exact client quote and check meaning.',
   },
   {
     id: 3,
     title: 'Resolve Contradictions',
     shortTitle: 'Contradictions',
-    actionSummary: 'Review conflicting client statements and record how they should be resolved.',
+    actionSummary: 'Compare conflicting client statements side by side and record client clarification.',
   },
   {
     id: 4,
-    title: 'Answer Clarification Questions',
+    title: 'Answer Important Questions',
     shortTitle: 'Clarifications',
-    actionSummary: 'Review missing details, check off answered questions, and add clarification notes.',
+    actionSummary: 'Prioritize HIGH, MEDIUM, and LOW impact questions and record client answers.',
   },
   {
     id: 5,
     title: 'Review Final Brief',
     shortTitle: 'Final Brief',
-    actionSummary: 'Inspect warnings, save edits, lock an approved scope baseline, and export PDF.',
+    actionSummary: 'Confirm verified scope items, review unresolved warnings, export PDF, or lock scope.',
   },
 ] as const;
 

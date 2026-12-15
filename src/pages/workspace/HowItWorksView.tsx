@@ -39,14 +39,14 @@ export function HowItWorksView({ onNavigate }: HowItWorksViewProps) {
           <button
             type="button"
             onClick={() => onNavigate('briefs')}
-            className="cf-glass-btn px-4 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer"
+            className="cf-glass-btn min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
           >
             My Briefs
           </button>
           <button
             type="button"
             onClick={() => onNavigate('new-analysis')}
-            className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer"
+            className="cf-cyan-btn inline-flex items-center gap-2 min-h-[40px] px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap"
           >
             <span>Create New Brief</span>
             <ArrowRight className="w-4 h-4" />
@@ -84,8 +84,9 @@ export function HowItWorksView({ onNavigate }: HowItWorksViewProps) {
           <div className="cf-card-secondary rounded-xl p-4 space-y-1">
             <div className="font-semibold text-[#42DDF2]">QUOTE VERIFIED</div>
             <p className="text-[#AAB9CC] leading-relaxed">
-              The quoted text exists verbatim inside the client&apos;s original message. Always
-              double-check that the quote matches the meaning of the requirement.
+              The quoted text exists verbatim inside the client&apos;s original message. This proves
+              text existence only — a human should still confirm the quote semantically supports the
+              requirement.
             </p>
           </div>
 

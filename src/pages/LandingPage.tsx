@@ -72,27 +72,63 @@ const HOW_IT_WORKS_STEPS = [
   },
   {
     num: '2. Review Requirements',
-    description: 'Inspect extracted requirements paired with exact verbatim client quotes and verification flags.',
+    description: 'Inspect extracted requirements paired with exact verbatim client quotes and verification statuses.',
     icon: SearchCheck,
     accent: 'text-[#A18BFF] bg-[#A18BFF]/12 border-[#A18BFF]/30',
   },
   {
     num: '3. Resolve Contradictions',
-    description: 'Spot conflicting client statements side by side and decide which direction applies.',
+    description: 'Compare conflicting client statements side by side and record client clarification without silent overwrites.',
     icon: GitCompare,
     accent: 'text-amber-300 bg-amber-500/12 border-amber-400/30',
   },
   {
-    num: '4. Answer Clarification Questions',
-    description: 'Review open questions and missing categories before committing to a timeline or price.',
+    num: '4. Answer Important Questions',
+    description: 'Review HIGH, MEDIUM, and LOW priority questions ranked by decision impact before approving scope.',
     icon: HelpCircle,
     accent: 'text-[#42DDF2] bg-[#42DDF2]/12 border-[#42DDF2]/30',
   },
   {
     num: '5. Review Final Brief',
-    description: 'Lock an approved scope baseline, export a client-ready PDF, or share via Client Mail.',
+    description: 'Confirm what is verified, see what still needs sign-off, lock an approved baseline, or export a PDF.',
     icon: FileCheck2,
     accent: 'text-emerald-300 bg-emerald-500/12 border-emerald-400/30',
+  },
+];
+
+const CORE_CAPABILITIES = [
+  {
+    number: '01',
+    title: 'Evidence-Based Requirement Verification',
+    summary:
+      'Matches every extracted requirement against the client’s exact words. Unverified or conditional phrasing cannot be marked confirmed automatically.',
+    detail:
+      'Separates exact quotation matches from semantic human review so assumptions never slip into scope.',
+    serviceSlug: 'evidence-verification',
+    icon: SearchCheck,
+    accent: 'text-[#42DDF2] border-[#42DDF2]/30',
+  },
+  {
+    number: '02',
+    title: 'Contradiction Detection and Preservation',
+    summary:
+      'Surfaces conflicting scope, platform, budget, or timeline statements together with both original supporting quotes.',
+    detail:
+      'Both statements remain preserved until the client clarifies which direction applies.',
+    serviceSlug: 'contradiction-detection',
+    icon: GitCompare,
+    accent: 'text-amber-300 border-amber-400/30',
+  },
+  {
+    number: '03',
+    title: 'Impact-Prioritized Clarification Questions',
+    summary:
+      'Evaluates missing or unclear details across scope, budget, timeline, functionality, and dependencies to surface HIGH-impact blockers first.',
+    detail:
+      'Explains why each question matters and what remains blocked if left unanswered.',
+    serviceSlug: 'ai-requirement-extraction',
+    icon: HelpCircle,
+    accent: 'text-[#A18BFF] border-[#A18BFF]/30',
   },
 ];
 
@@ -277,31 +313,29 @@ export function LandingPage({
         {/* Hero Section */}
         <section id="home" className="relative overflow-hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-10 pb-14 lg:pt-16 lg:pb-20">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
-              <ScrollReveal direction="left" className="lg:col-span-6 space-y-5">
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold tracking-[0.16em] uppercase text-[#42DDF2]">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-10 items-center">
+              <ScrollReveal direction="left" className="lg:col-span-6 space-y-6">
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#42DDF2]">
                     ClarityFlow · NEVER ASSUME. ALWAYS CLARIFY.
                   </p>
 
-                  <h1 className="font-serif-display text-4xl sm:text-5xl lg:text-[3.5rem] font-bold leading-[1.08] tracking-tight text-white [text-wrap:balance]">
-                    ClarityFlow
-                    <span className="block text-2xl sm:text-3xl lg:text-4xl font-semibold text-[#42DDF2] mt-2">
-                      NEVER ASSUME. ALWAYS CLARIFY.
-                    </span>
+                  <h1 className="font-serif-display text-3xl sm:text-5xl lg:text-[3.35rem] font-bold leading-[1.1] tracking-tight text-white [text-wrap:balance]">
+                    Turn Unclear Client Requests Into Clear Project Briefs.
                   </h1>
                 </div>
 
                 <p className="text-base sm:text-lg text-slate-200 leading-relaxed max-w-xl">
-                  Turn unclear client requests into clear, evidence-based and verified project
-                  briefs.
+                  ClarityFlow helps freelancers and agencies review client messages, verify
+                  extracted requirements against original statements, identify contradictions and
+                  prioritize important clarification questions before approving project scope.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
                     onClick={handlePrimaryAction}
-                    className="cf-cyan-btn inline-flex items-center gap-2 px-6 py-3.5 rounded-xl text-sm sm:text-base font-semibold whitespace-nowrap cursor-pointer"
+                    className="cf-cyan-btn inline-flex items-center gap-2 px-6 py-3.5 min-h-[44px] rounded-xl text-sm sm:text-base font-semibold whitespace-nowrap cursor-pointer"
                   >
                     <span>Create New Brief</span>
                     <ArrowRight className="w-4 h-4" />
@@ -310,29 +344,22 @@ export function LandingPage({
                   <button
                     type="button"
                     onClick={() => scrollToSection('how-it-works')}
-                    className="cf-glass-btn inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-sm sm:text-base font-medium text-white whitespace-nowrap cursor-pointer"
+                    className="cf-glass-btn inline-flex items-center gap-2 px-5 py-3.5 min-h-[44px] rounded-xl text-sm sm:text-base font-medium text-white whitespace-nowrap cursor-pointer"
                   >
                     <PlayCircle className="w-4 h-4 text-[#42DDF2]" />
-                    <span>How It Works</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleMyBriefsAction}
-                    className="cf-glass-btn inline-flex items-center gap-2 px-4 py-3.5 rounded-xl text-sm font-medium text-[#AAB9CC] hover:text-white whitespace-nowrap cursor-pointer"
-                  >
-                    <span>My Briefs</span>
+                    <span>See How It Works</span>
                   </button>
                 </div>
 
                 <div className="cf-card-secondary rounded-xl p-4 border border-[#42DDF2]/20 max-w-xl">
                   <div className="text-xs font-semibold text-[#42DDF2] mb-1">
-                    What happens when you click &ldquo;Create New Brief&rdquo;:
+                    What happens when you click Create New Brief
                   </div>
                   <p className="text-xs sm:text-sm text-[#AAB9CC] leading-relaxed">
-                    Paste a client message or fill in a short request form. ClarityFlow extracts
-                    requirements, checks every quote against the client&apos;s exact words, flags
-                    contradictions and open questions, and guides you to a final verified brief.
+                    Paste a raw client email, message, or intake note. ClarityFlow extracts
+                    requirements, checks quotes word-for-word against the client&apos;s request,
+                    surfaces contradictions and ranked questions, and never approves scope
+                    automatically.
                   </p>
                 </div>
               </ScrollReveal>
@@ -344,19 +371,79 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* How It Works Section */}
+        {/* Three Main Capabilities Section */}
+        <section id="capabilities" className="max-w-7xl mx-auto px-4 sm:px-8 py-10">
+          <ScrollReveal className="max-w-2xl mb-8">
+            <h2 className="text-2xl sm:text-3xl font-bold text-white [text-wrap:balance]">
+              Three safeguards before you agree on project scope
+            </h2>
+            <p className="text-sm sm:text-base text-[#AAB9CC] mt-2">
+              Instead of guessing what a client meant, inspect every extracted statement alongside
+              its source wording and decision impact.
+            </p>
+          </ScrollReveal>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            {CORE_CAPABILITIES.map((cap, idx) => {
+              const Icon = cap.icon;
+              const dirs = ['left', 'up', 'right'] as const;
+              return (
+                <ScrollReveal
+                  key={cap.title}
+                  direction={dirs[idx % dirs.length]}
+                  delay={idx * 0.06}
+                  className="h-full"
+                >
+                  <div className="cf-card rounded-2xl p-6 flex flex-col justify-between gap-5 h-full">
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div
+                          className={`w-10 h-10 rounded-xl bg-white/[0.05] border flex items-center justify-center shrink-0 ${cap.accent}`}
+                        >
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <span className="font-mono-data text-xs text-[#AAB9CC]">
+                          {cap.number}
+                        </span>
+                      </div>
+                      <h3 className="text-lg font-semibold text-white leading-snug">
+                        {cap.title}
+                      </h3>
+                      <p className="text-sm text-slate-200 leading-relaxed">{cap.summary}</p>
+                      <p className="text-xs text-[#AAB9CC] leading-relaxed">{cap.detail}</p>
+                    </div>
+
+                    <div className="pt-3 border-t border-slate-400/15">
+                      <button
+                        type="button"
+                        onClick={() => onOpenService(cap.serviceSlug)}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#42DDF2] hover:underline cursor-pointer"
+                      >
+                        <span>Learn how this safeguard works</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </ScrollReveal>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* How It Works Section (5-Step Workflow) */}
         <section id="how-it-works" className="max-w-7xl mx-auto px-4 sm:px-8 py-12">
           <ScrollReveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
             <div>
               <h2 className="text-2xl sm:text-3xl font-bold text-white">How It Works</h2>
               <p className="text-sm text-[#AAB9CC] mt-1">
-                Follow 5 guided steps from raw client request to a verified, scope-protected brief.
+                Follow five guided steps from raw client request to a verified, human-approved
+                project brief.
               </p>
             </div>
             <button
               type="button"
               onClick={handlePrimaryAction}
-              className="cf-cyan-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer self-start sm:self-auto"
+              className="cf-cyan-btn inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold cursor-pointer self-start sm:self-auto"
             >
               <span>Create New Brief</span>
               <ArrowRight className="w-4 h-4" />
@@ -401,11 +488,11 @@ export function LandingPage({
               </div>
               <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-white">
                 <CheckCircle2 className="w-4 h-4 text-[#A18BFF] shrink-0" />
-                <span>Freelancer-focused workflow</span>
+                <span>Contradictions preserved for client review</span>
               </div>
               <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-white">
                 <CheckCircle2 className="w-4 h-4 text-[#42DDF2] shrink-0" />
-                <span>Scope-aware project management</span>
+                <span>Human sign-off required before locking scope</span>
               </div>
             </div>
           </ScrollReveal>

@@ -45,7 +45,8 @@ type InputMode = 'raw' | 'intake';
 
 const SAMPLE_CLIENT_REQUEST = `Hi! We need a web application where customers can book 30-minute consultation appointments and receive a confirmation email.
 The admin team should be able to view upcoming bookings in a simple calendar dashboard.
-We want the initial launch within 4 weeks, though if budget allows in phase 2 we might also explore SMS reminders.`;
+Please launch the complete booking portal within 3 weeks. However, our marketing manager asked to hold launch until 8 weeks so everything aligns with our campaign.
+Also, maybe add SMS reminders later if the budget allows, and let us know if online payments are needed.`;
 
 export function NewAnalysisView({
   ownerUid,
@@ -332,7 +333,7 @@ export function NewAnalysisView({
           <button
             type="button"
             onClick={() => onOpenBriefs(latestSaved.projectId)}
-            className="cf-glass-btn px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer self-start sm:self-auto"
+            className="cf-glass-btn min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer self-start sm:self-auto whitespace-nowrap"
           >
             View in My Briefs
           </button>
@@ -343,13 +344,19 @@ export function NewAnalysisView({
       <BriefWorkflowStepper guidance={guidance} onSelectStep={handleGoToStep} />
 
       {error && (
-        <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300">
+        <div
+          role="alert"
+          className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300"
+        >
           {error}
         </div>
       )}
 
       {statusMessage && (
-        <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] flex items-center gap-2">
+        <div
+          role="status"
+          className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] flex items-center gap-2"
+        >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{statusMessage}</span>
         </div>
@@ -358,48 +365,71 @@ export function NewAnalysisView({
       {/* Step 1: Add Client Request */}
       {currentStep === 1 && (
         <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="inline-flex items-center p-1 rounded-xl cf-card-secondary self-start">
-              <button
-                type="button"
-                onClick={() => setInputMode('raw')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                  inputMode === 'raw'
-                    ? 'bg-[#42DDF2]/15 text-[#42DDF2]'
-                    : 'text-[#AAB9CC] hover:text-white'
-                }`}
-              >
-                Paste Client Text
-              </button>
-              <button
-                type="button"
-                onClick={() => setInputMode('intake')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                  inputMode === 'intake'
-                    ? 'bg-[#42DDF2]/15 text-[#42DDF2]'
-                    : 'text-[#AAB9CC] hover:text-white'
-                }`}
-              >
-                Structured Client Intake
-              </button>
+          {/* Input mode explanation & sample CTA */}
+          <div className="cf-card-secondary rounded-2xl p-4 sm:p-5 border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-white">
+                Choose how to enter your client&apos;s request
+              </div>
+              <p className="text-xs text-[#AAB9CC]">
+                Use <strong className="text-white">Paste Client Text</strong> for emails, chat logs,
+                or call notes, or switch to{' '}
+                <strong className="text-white">Structured Client Intake</strong> to enter details
+                section by section.
+              </p>
             </div>
 
-            {inputMode === 'raw' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRawText(SAMPLE_CLIENT_REQUEST);
-                  if (selectedProjectId === '__new__' && !newProjectName.trim()) {
-                    setNewProjectName('Appointment Booking Web App');
-                    setNewClientName('Sample Client');
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#42DDF2] hover:underline cursor-pointer self-start sm:self-auto"
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <div
+                className="inline-flex items-center p-1 rounded-xl bg-[#071321]/70 border border-white/10"
+                role="tablist"
+                aria-label="Client request input mode"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Insert Sample Client Request</span>
-              </button>
-            )}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inputMode === 'raw'}
+                  onClick={() => setInputMode('raw')}
+                  className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                    inputMode === 'raw'
+                      ? 'bg-[#42DDF2]/20 text-[#42DDF2]'
+                      : 'text-[#AAB9CC] hover:text-white'
+                  }`}
+                >
+                  Paste Client Text
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inputMode === 'intake'}
+                  onClick={() => setInputMode('intake')}
+                  className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                    inputMode === 'intake'
+                      ? 'bg-[#42DDF2]/20 text-[#42DDF2]'
+                      : 'text-[#AAB9CC] hover:text-white'
+                  }`}
+                >
+                  Structured Client Intake
+                </button>
+              </div>
+
+              {inputMode === 'raw' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRawText(SAMPLE_CLIENT_REQUEST);
+                    if (selectedProjectId === '__new__' && !newProjectName.trim()) {
+                      setNewProjectName('Appointment Booking Web App');
+                      setNewClientName('Sample Client');
+                    }
+                  }}
+                  className="cf-glass-btn inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-[#42DDF2] cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Insert Sample Client Request</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <form
@@ -408,10 +438,14 @@ export function NewAnalysisView({
           >
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-[#AAB9CC] mb-1.5">
+                <label
+                  htmlFor="brief-target-project"
+                  className="block text-xs font-medium text-[#AAB9CC] mb-1.5"
+                >
                   Target Project
                 </label>
                 <select
+                  id="brief-target-project"
                   value={selectedProjectId}
                   onChange={(e) => {
                     hasUserChangedProjectRef.current = true;
@@ -431,30 +465,38 @@ export function NewAnalysisView({
               {selectedProjectId === '__new__' && (
                 <>
                   <div>
-                    <label className="block text-xs font-medium text-[#AAB9CC] mb-1.5">
+                    <label
+                      htmlFor="brief-new-project-name"
+                      className="block text-xs font-medium text-[#AAB9CC] mb-1.5"
+                    >
                       New Project Name *
                     </label>
                     <input
+                      id="brief-new-project-name"
                       type="text"
                       required
                       maxLength={160}
                       value={newProjectName}
                       onChange={(e) => setNewProjectName(e.target.value)}
-                      placeholder="E-Commerce Redesign"
+                      placeholder="e.g. Clinic Appointment Portal"
                       className="cf-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#AAB9CC] mb-1.5">
+                    <label
+                      htmlFor="brief-new-client-name"
+                      className="block text-xs font-medium text-[#AAB9CC] mb-1.5"
+                    >
                       Client Name *
                     </label>
                     <input
+                      id="brief-new-client-name"
                       type="text"
                       required
                       maxLength={120}
                       value={newClientName}
                       onChange={(e) => setNewClientName(e.target.value)}
-                      placeholder="Maya Lin"
+                      placeholder="e.g. Maya Lin"
                       className="cf-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-white"
                     />
                   </div>
@@ -464,45 +506,65 @@ export function NewAnalysisView({
 
             {inputMode === 'raw' ? (
               <div>
-                <label className="block text-xs font-medium text-[#AAB9CC] mb-1.5">
-                  Client Request Text (emails, Slack messages, RFP notes, or discovery notes)
+                <label
+                  htmlFor="brief-raw-request-text"
+                  className="block text-xs font-medium text-[#AAB9CC] mb-1.5"
+                >
+                  Client Request Message (paste full email, chat notes, or discovery transcript)
                 </label>
                 <textarea
+                  id="brief-raw-request-text"
                   rows={8}
                   value={rawText}
                   onChange={(e) => setRawText(e.target.value)}
                   maxLength={35000}
-                  placeholder="Paste the client's email, chat message, RFP notes, or meeting transcript..."
+                  placeholder="Paste the client's email, chat message, RFP notes, or meeting transcript so ClarityFlow can extract verbatim quotes..."
                   className="cf-glass-input w-full rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-400"
                 />
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="md:col-span-2">
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Project Title</label>
+                  <label
+                    htmlFor="intake-project-title"
+                    className="block text-xs text-[#AAB9CC] mb-1"
+                  >
+                    Project Title
+                  </label>
                   <input
+                    id="intake-project-title"
                     type="text"
                     value={intakeTitle}
                     onChange={(e) => setIntakeTitle(e.target.value)}
-                    placeholder="Customer Portal MVP"
+                    placeholder="e.g. Customer Portal MVP"
                     className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-xs text-[#AAB9CC] mb-1">
+                  <label
+                    htmlFor="intake-client-description"
+                    className="block text-xs text-[#AAB9CC] mb-1"
+                  >
                     Client&apos;s Description *
                   </label>
                   <textarea
+                    id="intake-client-description"
                     rows={4}
                     value={intakeDescription}
                     onChange={(e) => setIntakeDescription(e.target.value)}
-                    placeholder="Describe what the client asked for in their own words..."
+                    placeholder="Summarize what the client asked for in their own words..."
                     className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Project Objectives</label>
+                  <label
+                    htmlFor="intake-objectives"
+                    className="block text-xs text-[#AAB9CC] mb-1"
+                  >
+                    Project Objectives
+                  </label>
                   <textarea
+                    id="intake-objectives"
                     rows={3}
                     value={intakeObjectives}
                     onChange={(e) => setIntakeObjectives(e.target.value)}
@@ -511,8 +573,14 @@ export function NewAnalysisView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Expected Features</label>
+                  <label
+                    htmlFor="intake-features"
+                    className="block text-xs text-[#AAB9CC] mb-1"
+                  >
+                    Expected Features
+                  </label>
                   <textarea
+                    id="intake-features"
                     rows={3}
                     value={intakeFeatures}
                     onChange={(e) => setIntakeFeatures(e.target.value)}
@@ -521,8 +589,14 @@ export function NewAnalysisView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Target Audience</label>
+                  <label
+                    htmlFor="intake-audience"
+                    className="block text-xs text-[#AAB9CC] mb-1"
+                  >
+                    Target Audience
+                  </label>
                   <input
+                    id="intake-audience"
                     type="text"
                     value={intakeAudience}
                     onChange={(e) => setIntakeAudience(e.target.value)}
@@ -531,20 +605,27 @@ export function NewAnalysisView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Preferred Platform</label>
+                  <label
+                    htmlFor="intake-platform"
+                    className="block text-xs text-[#AAB9CC] mb-1"
+                  >
+                    Preferred Platform
+                  </label>
                   <input
+                    id="intake-platform"
                     type="text"
                     value={intakePlatform}
                     onChange={(e) => setIntakePlatform(e.target.value)}
-                    placeholder="Web, iOS, Android, Shopify..."
+                    placeholder="e.g. Web, iOS, Android, Shopify"
                     className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-sm text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">
+                  <label htmlFor="intake-budget" className="block text-xs text-[#AAB9CC] mb-1">
                     Budget (if supplied)
                   </label>
                   <input
+                    id="intake-budget"
                     type="text"
                     value={intakeBudget}
                     onChange={(e) => setIntakeBudget(e.target.value)}
@@ -553,10 +634,11 @@ export function NewAnalysisView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">
+                  <label htmlFor="intake-timeline" className="block text-xs text-[#AAB9CC] mb-1">
                     Timeline (if supplied)
                   </label>
                   <input
+                    id="intake-timeline"
                     type="text"
                     value={intakeTimeline}
                     onChange={(e) => setIntakeTimeline(e.target.value)}
@@ -567,21 +649,22 @@ export function NewAnalysisView({
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-2 text-xs text-[#AAB9CC]">
-                <ShieldCheck className="w-4 h-4 text-[#42DDF2] shrink-0" />
+            <div className="pt-2 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-2 text-xs text-[#AAB9CC] max-w-xl">
+                <ShieldCheck className="w-4 h-4 text-[#42DDF2] shrink-0 mt-0.5" />
                 <span>
-                  Every extracted requirement is verified verbatim against your client&apos;s exact
-                  words.
+                  ClarityFlow extracts quotes verbatim, preserves contradictions, and flags missing
+                  details — <strong className="text-white">it never automatically approves scope</strong>.
+                  You confirm every requirement and final decision.
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 justify-end">
+              <div className="flex flex-wrap items-center gap-2.5 justify-end shrink-0">
                 {latestSaved && draftAnalysis && (
                   <button
                     type="button"
                     onClick={() => handleGoToStep(2)}
-                    className="cf-glass-btn inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                    className="cf-glass-btn inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
                   >
                     <span>Review Extracted Requirements</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -591,7 +674,7 @@ export function NewAnalysisView({
                 <button
                   type="submit"
                   disabled={analyzing}
-                  className="cf-cyan-btn inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  className="cf-cyan-btn inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
                 >
                   {analyzing ? (
                     <>

@@ -84,6 +84,7 @@ function ClarityFlowAppContent() {
 
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('overview');
   const [focusedProjectId, setFocusedProjectId] = useState<string | null>(null);
+  const [focusedAnalysisId, setFocusedAnalysisId] = useState<string | null>(null);
   const [detailProjectId, setDetailProjectId] = useState<string | null>(null);
   const [createProjectSignal, setCreateProjectSignal] = useState(0);
 
@@ -385,7 +386,7 @@ function ClarityFlowAppContent() {
               setDetailProjectId(null);
               setActiveSection('client-requests');
             }}
-            className="cf-glass-btn hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+            className="hidden md:inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium text-[#AAB9CC] hover:text-white hover:bg-white/[0.06] cursor-pointer whitespace-nowrap transition-colors"
           >
             {unreadRequestAlertCount > 0 ? (
               <Bell className="w-3.5 h-3.5 text-amber-300" />
@@ -403,7 +404,7 @@ function ClarityFlowAppContent() {
               setDetailProjectId(null);
               setActiveSection('mail');
             }}
-            className="cf-glass-btn hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+            className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium text-[#AAB9CC] hover:text-white hover:bg-white/[0.06] cursor-pointer whitespace-nowrap transition-colors"
           >
             <Mail className="w-3.5 h-3.5 text-[#42DDF2]" />
             <span>Client Mail</span>
@@ -412,9 +413,10 @@ function ClarityFlowAppContent() {
             type="button"
             onClick={() => {
               setDetailProjectId(null);
+              setFocusedAnalysisId(null);
               setActiveSection('new-analysis');
             }}
-            className="cf-cyan-btn px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
+            className="cf-cyan-btn min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             Create New Brief
           </button>
@@ -442,15 +444,23 @@ function ClarityFlowAppContent() {
               clients={clients}
               analyses={analyses}
               changeRequests={changeRequests}
+              scopeVersions={scopeVersions}
               clientRequests={dispatchedRequests}
               notifications={freelancerNotifications}
               unreadMailCount={unreadClientReplies}
               loading={dataLoading}
               onNavigate={(sec) => {
                 setDetailProjectId(null);
+                setFocusedAnalysisId(null);
                 setActiveSection(sec);
               }}
               onOpenProject={openProjectDetail}
+              onOpenBrief={(projectId, analysisId) => {
+                setFocusedProjectId(projectId);
+                setFocusedAnalysisId(analysisId || null);
+                setDetailProjectId(null);
+                setActiveSection('briefs');
+              }}
               onCreateProjectClick={() => {
                 setDetailProjectId(null);
                 setActiveSection('projects');
@@ -561,10 +571,12 @@ function ClarityFlowAppContent() {
               analyses={analyses}
               scopeVersions={scopeVersions}
               initialProjectId={focusedProjectId}
+              initialAnalysisId={focusedAnalysisId}
               onRefresh={loadWorkspaceData}
               onOpenMail={openMailForProject}
               onCreateNewBrief={(projectId) => {
                 setFocusedProjectId(projectId || null);
+                setFocusedAnalysisId(null);
                 setDetailProjectId(null);
                 setActiveSection('new-analysis');
               }}

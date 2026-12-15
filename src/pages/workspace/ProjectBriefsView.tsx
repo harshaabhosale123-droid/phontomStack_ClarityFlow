@@ -31,6 +31,7 @@ interface ProjectBriefsViewProps {
   analyses: AnalysisRecord[];
   scopeVersions: ScopeVersionRecord[];
   initialProjectId?: string | null;
+  initialAnalysisId?: string | null;
   onRefresh: () => Promise<void>;
   onOpenMail?: (projectId: string) => void;
   onCreateNewBrief?: (projectId?: string) => void;
@@ -42,6 +43,7 @@ export function ProjectBriefsView({
   analyses,
   scopeVersions,
   initialProjectId,
+  initialAnalysisId,
   onRefresh,
   onOpenMail,
   onCreateNewBrief,
@@ -49,7 +51,7 @@ export function ProjectBriefsView({
   const [selectedProjectId, setSelectedProjectId] = useState(
     initialProjectId || projects[0]?.projectId || '',
   );
-  const [selectedAnalysisId, setSelectedAnalysisId] = useState('');
+  const [selectedAnalysisId, setSelectedAnalysisId] = useState(initialAnalysisId || '');
 
   React.useEffect(() => {
     if (initialProjectId) {
@@ -58,6 +60,12 @@ export function ProjectBriefsView({
       setSelectedProjectId(projects[0].projectId);
     }
   }, [initialProjectId, projects, selectedProjectId]);
+
+  React.useEffect(() => {
+    if (initialAnalysisId) {
+      setSelectedAnalysisId(initialAnalysisId);
+    }
+  }, [initialAnalysisId]);
 
   const projectAnalyses = useMemo(
     () => analyses.filter((a) => a.projectId === selectedProjectId),

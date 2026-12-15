@@ -91,7 +91,7 @@ export function PublicHeader({
         </button>
 
         <nav
-          className="hidden md:flex items-center gap-2 text-sm font-medium"
+          className="hidden md:flex items-center gap-1.5 text-sm font-medium"
           aria-label="Primary navigation"
         >
           {navItems.map((item) => {
@@ -102,10 +102,10 @@ export function PublicHeader({
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={item.onClick}
-                className={`px-3.5 py-2 rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3.5 py-2 min-h-[40px] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-[#42DDF2]/15 text-[#42DDF2] border border-[#42DDF2]/40'
-                    : 'text-[#AAB9CC] hover:text-white hover:bg-white/[0.06] border border-transparent'
+                    ? 'text-[#42DDF2] bg-[#42DDF2]/12'
+                    : 'text-[#AAB9CC] hover:text-white hover:bg-white/[0.06]'
                 }`}
               >
                 {item.label}
@@ -118,28 +118,18 @@ export function PublicHeader({
           <button
             type="button"
             onClick={handleCreateBrief}
-            className="cf-cyan-btn hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            className="cf-cyan-btn hidden sm:inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
             <span>Create New Brief</span>
           </button>
-
-          {!isAuthenticated && (
-            <button
-              type="button"
-              onClick={handleDashboard}
-              className="cf-glass-btn hidden lg:inline-flex px-3.5 py-2 rounded-lg text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Sign In
-            </button>
-          )}
 
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-expanded={mobileOpen}
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="md:hidden p-2 rounded-lg text-[#AAB9CC] hover:text-white hover:bg-white/[0.08] cursor-pointer"
+            className="md:hidden p-2.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-[#AAB9CC] hover:text-white hover:bg-white/[0.08] cursor-pointer"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
