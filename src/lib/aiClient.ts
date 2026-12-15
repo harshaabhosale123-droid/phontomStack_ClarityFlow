@@ -81,6 +81,12 @@ export async function requestAnswerClarificationQuestion(payload: {
   questionId: string;
   answerText: string;
   analysis: StructuredAnalysis;
+  originalTranscript?: string;
+  followUpHistory?: Array<{
+    followUpQuestion: string;
+    answerText: string;
+    askedAt: string;
+  }>;
 }): Promise<{
   analysis: StructuredAnalysis;
   answeredQuestion: ClarificationQuestion;
@@ -107,6 +113,39 @@ export async function requestAnswerClarificationQuestion(payload: {
     analysis: data.analysis,
     answeredQuestion: data.answeredQuestion,
   };
+}
+
+export async function requestVoiceFollowUpEvaluation(payload: {
+  questionText: string;
+  reason?: string;
+  relatedRequirementText?: string;
+  verifiedEvidence?: string;
+  clientTranscript: string;
+  contradictionStatements?: { statementA: string; statementB: string };
+}): Promise<{
+  needsFollowUp: boolean;
+  uncertaintyReason: string;
+  followUpQuestion: string;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/ai/voice-followup', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json()) as {
+    evaluation?: {
+      needsFollowUp: boolean;
+      uncertaintyReason: string;
+      followUpQuestion: string;
+    };
+    error?: string;
+  };
+  if (!res.ok || !data.evaluation) {
+    throw new Error(data.error || 'Unable to check follow-up question.');
+  }
+  return data.evaluation;
 }
 
 export async function requestScopeGuardEvaluation(payload: {

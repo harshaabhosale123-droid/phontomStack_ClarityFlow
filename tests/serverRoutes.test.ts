@@ -84,7 +84,7 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     expect(res.status).toBe(401);
   });
 
-  it('rejects unauthenticated requests to /api/analysis/answer-question with 401', async () => {
+  it('rejects unauthenticated requests to /api/analysis/answer-question and /api/ai/voice-followup with 401', async () => {
     const res = await fetch(`${baseUrl}/api/analysis/answer-question`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -96,6 +96,16 @@ describe('ClarityFlow Server Security & Endpoints', () => {
       }),
     });
     expect(res.status).toBe(401);
+
+    const followUpRes = await fetch(`${baseUrl}/api/ai/voice-followup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        questionText: 'Which payment gateway should be used?',
+        clientTranscript: 'Maybe later.',
+      }),
+    });
+    expect(followUpRes.status).toBe(401);
   });
 
   it('rejects unauthenticated requests to /api/ai/draft-mail and /api/mail/send with 401', async () => {

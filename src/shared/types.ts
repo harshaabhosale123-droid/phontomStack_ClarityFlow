@@ -230,7 +230,15 @@ export interface ClarificationQuestion {
   status?: ClarificationQuestionStatus;
   clientAnswer?: string | null;
   answeredAt?: string | null;
+  originalTranscript?: string | null;
+  followUpHistory?: ClarificationFollowUpTurn[];
   consolidatedFromIds?: string[];
+}
+
+export interface ClarificationFollowUpTurn {
+  followUpQuestion: string;
+  answerText: string;
+  askedAt: string;
 }
 
 export interface DeliverableItem {

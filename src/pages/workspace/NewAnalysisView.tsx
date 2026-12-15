@@ -250,6 +250,22 @@ export function NewAnalysisView({
     }
   };
 
+  const handlePersistAnalysisUpdate = async (
+    nextAnalysis: StructuredAnalysis,
+    nextResolvedIds: string[],
+  ) => {
+    setDraftAnalysis(nextAnalysis);
+    setResolvedIds(nextResolvedIds);
+    if (!latestSaved) return;
+    await updateAnalysis(latestSaved.analysisId, {
+      structuredAnalysis: nextAnalysis,
+      internalNotes,
+      resolvedQuestionIds: nextResolvedIds,
+    });
+    await onRefresh();
+    setStatusMessage('Confirmed clarification answer saved to Supabase.');
+  };
+
   const handleApproveScopeBaseline = async () => {
     if (!latestSaved || !draftAnalysis) return;
     const chosenItems: ScopeItem[] = draftAnalysis.requirements
@@ -752,6 +768,7 @@ export function NewAnalysisView({
           saving={saving}
           lockingScope={lockingScope}
           onSaveChanges={handleSaveChanges}
+          onPersistAnalysisUpdate={handlePersistAnalysisUpdate}
           onApproveScopeBaseline={handleApproveScopeBaseline}
           onOpenMail={onOpenMail}
           onGoToStep={handleGoToStep}

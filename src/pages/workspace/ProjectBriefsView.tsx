@@ -168,6 +168,22 @@ export function ProjectBriefsView({
     }
   };
 
+  const handlePersistAnalysisUpdate = async (
+    nextAnalysis: StructuredAnalysis,
+    nextResolvedIds: string[],
+  ) => {
+    setDraftAnalysis(nextAnalysis);
+    setResolvedIds(nextResolvedIds);
+    if (!activeAnalysis) return;
+    await updateAnalysis(activeAnalysis.analysisId, {
+      structuredAnalysis: nextAnalysis,
+      internalNotes,
+      resolvedQuestionIds: nextResolvedIds,
+    });
+    await onRefresh();
+    setMessage('Confirmed clarification answer saved to Supabase.');
+  };
+
   const handleApproveScopeBaseline = async () => {
     if (!activeProject || !draftAnalysis) return;
     const chosenItems: ScopeItem[] = draftAnalysis.requirements
@@ -363,6 +379,7 @@ export function ProjectBriefsView({
               saving={saving}
               lockingScope={lockingScope}
               onSaveChanges={handleSaveChanges}
+              onPersistAnalysisUpdate={handlePersistAnalysisUpdate}
               onApproveScopeBaseline={handleApproveScopeBaseline}
               onOpenMail={onOpenMail}
               onGoToStep={handleGoToStep}

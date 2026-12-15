@@ -13,10 +13,12 @@ import {
   Loader2,
   Lock,
   Mail,
+  Mic,
   Save,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { ClarificationVoiceInterview } from './ClarificationVoiceInterview';
 import {
   countResolvedContradictions,
   countResolvedQuestions,
@@ -63,6 +65,10 @@ interface BriefWorkflowStepsProps {
   saving: boolean;
   lockingScope: boolean;
   onSaveChanges: () => Promise<void>;
+  onPersistAnalysisUpdate?: (
+    nextAnalysis: StructuredAnalysis,
+    nextResolvedIds: string[],
+  ) => Promise<void>;
   onApproveScopeBaseline: () => Promise<void>;
   onOpenMail?: (projectId: string) => void;
   onGoToStep: (stepId: BriefWorkflowStepId, markCompletedStep?: BriefWorkflowStepId) => void;
@@ -119,12 +125,14 @@ export function BriefWorkflowSteps({
   saving,
   lockingScope,
   onSaveChanges,
+  onPersistAnalysisUpdate,
   onApproveScopeBaseline,
   onOpenMail,
   onGoToStep,
   backFromStep2Label = 'Back to Step 1: Add Client Request',
 }: BriefWorkflowStepsProps) {
   const [showSourceText, setShowSourceText] = useState(false);
+  const [voiceInterviewOpen, setVoiceInterviewOpen] = useState(false);
 
   const sourceText = draftAnalysis.sourceText || analysis.originalClientRequest;
   const totalReqs = draftAnalysis.requirements.length;
@@ -717,7 +725,53 @@ export function BriefWorkflowSteps({
             <Info className="w-4 h-4 text-[#42DDF2] shrink-0 mt-0.5" />
             <span>{decisionDisclaimer}</span>
           </div>
+
+          {!voiceInterviewOpen && (
+            <div className="rounded-xl bg-[#071321]/75 border border-[#42DDF2]/30 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-xs sm:text-sm font-semibold text-white flex items-center gap-2">
+                  <Mic className="w-4 h-4 text-[#42DDF2]" />
+                  <span>Voice Clarification Interview</span>
+                </div>
+                <p className="text-xs text-[#AAB9CC]">
+                  ClarityFlow will ask your project clarification questions aloud. You can respond
+                  using your microphone or type your answers.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setVoiceInterviewOpen(true)}
+                  className="cf-cyan-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <Mic className="w-4 h-4" />
+                  <span>Start Voice Interview</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+
+        {voiceInterviewOpen && (
+          <ClarificationVoiceInterview
+            draftAnalysis={draftAnalysis}
+            resolvedIds={resolvedIds}
+            onApplyPersistedUpdate={async (nextAnalysis, nextResolvedIds) => {
+              if (onPersistAnalysisUpdate) {
+                await onPersistAnalysisUpdate(nextAnalysis, nextResolvedIds);
+                return;
+              }
+              onChangeDraftAnalysis(nextAnalysis);
+              for (const id of nextResolvedIds) {
+                if (!resolvedIds.includes(id)) {
+                  onToggleResolvedId(id);
+                }
+              }
+            }}
+            onContinueWithText={() => setVoiceInterviewOpen(false)}
+            onEndInterview={() => setVoiceInterviewOpen(false)}
+          />
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-8 space-y-5">

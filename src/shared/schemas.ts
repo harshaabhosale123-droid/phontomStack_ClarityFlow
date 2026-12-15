@@ -315,6 +315,12 @@ export const ResolveContradictionRequestSchema = z.object({
   analysis: z.record(z.string(), z.unknown()),
 });
 
+export const ClarificationFollowUpTurnSchema = z.object({
+  followUpQuestion: z.string().trim().min(1).max(600),
+  answerText: z.string().trim().max(2000),
+  askedAt: z.string().trim().min(1).max(80),
+});
+
 export const AnswerClarificationQuestionRequestSchema = z.object({
   questionId: z.string().trim().min(1, 'Question ID is required.').max(60),
   answerText: z
@@ -323,7 +329,23 @@ export const AnswerClarificationQuestionRequestSchema = z.object({
     .min(1, 'A non-empty answer is required to mark a clarification question as answered.')
     .max(2000, 'Answer exceeds the 2,000-character limit.'),
   answeredByClient: z.literal(true).optional().default(true),
+  originalTranscript: z.string().trim().max(2000).optional(),
+  followUpHistory: z.array(ClarificationFollowUpTurnSchema).max(10).optional(),
   analysis: z.record(z.string(), z.unknown()),
+});
+
+export const VoiceFollowUpRequestSchema = z.object({
+  questionText: z.string().trim().min(1).max(600),
+  reason: z.string().trim().max(600).optional().default(''),
+  relatedRequirementText: z.string().trim().max(600).optional().default(''),
+  verifiedEvidence: z.string().trim().max(800).optional().default(''),
+  clientTranscript: z.string().trim().min(1).max(2000),
+  contradictionStatements: z
+    .object({
+      statementA: z.string().trim().max(600),
+      statementB: z.string().trim().max(600),
+    })
+    .optional(),
 });
 
 

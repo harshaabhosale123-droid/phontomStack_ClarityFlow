@@ -2370,6 +2370,12 @@ export interface AnswerClarificationQuestionInput {
   questionId: string;
   answerText: string;
   answeredByClient?: boolean;
+  originalTranscript?: string;
+  followUpHistory?: Array<{
+    followUpQuestion: string;
+    answerText: string;
+    askedAt: string;
+  }>;
 }
 
 export interface AnswerClarificationQuestionResult {
@@ -2397,11 +2403,19 @@ export function answerClarificationQuestion(
   }
 
   const existing = analysis.clarificationQuestions[idx];
+  const trimmedTranscript =
+    typeof input.originalTranscript === 'string' ? input.originalTranscript.trim() : '';
   const answeredQuestion: ClarificationQuestion = {
     ...existing,
     status: 'ANSWERED',
     clientAnswer: trimmedAnswer,
     answeredAt: new Date().toISOString(),
+    ...(trimmedTranscript
+      ? { originalTranscript: existing.originalTranscript ?? trimmedTranscript }
+      : {}),
+    ...(Array.isArray(input.followUpHistory) && input.followUpHistory.length > 0
+      ? { followUpHistory: input.followUpHistory }
+      : {}),
   };
 
   const nextQuestions = analysis.clarificationQuestions.map((q, i) =>

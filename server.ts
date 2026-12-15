@@ -11,6 +11,7 @@ import {
   draftCoordinationEmail,
   draftProposalSections,
   evaluateScopeGuard,
+  evaluateVoiceFollowUpWithGemini,
   getConfiguredModel,
   runClarityCoordinationChat,
 } from './server/geminiService.ts';
@@ -37,6 +38,7 @@ import {
   ResolveContradictionRequestSchema,
   ScopeGuardRequestSchema,
   SendMailRequestSchema,
+  VoiceFollowUpRequestSchema,
 } from './src/shared/schemas.ts';
 import type { StructuredAnalysis } from './src/shared/types.ts';
 
@@ -291,6 +293,8 @@ export async function createApp(httpServer?: http.Server) {
             questionId: parsed.data.questionId,
             answerText: parsed.data.answerText,
             answeredByClient: parsed.data.answeredByClient,
+            originalTranscript: parsed.data.originalTranscript,
+            followUpHistory: parsed.data.followUpHistory,
           },
         );
         res.json(result);
@@ -299,6 +303,33 @@ export async function createApp(httpServer?: http.Server) {
           err instanceof Error ? err.message : 'Unable to record clarification answer.';
         const statusCode = /not found/i.test(message) ? 404 : 400;
         res.status(statusCode).json({ error: message });
+      }
+    },
+  );
+
+  app.post(
+    '/api/ai/voice-followup',
+    aiLimiter,
+    requireSupabaseAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = VoiceFollowUpRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid voice follow-up request.',
+        });
+        return;
+      }
+
+      try {
+        const evaluation = await evaluateVoiceFollowUpWithGemini(parsed.data);
+        res.json({ evaluation });
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode || 502;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to evaluate voice answer clarity right now.';
+        res.status(status).json({ error: message });
       }
     },
   );
