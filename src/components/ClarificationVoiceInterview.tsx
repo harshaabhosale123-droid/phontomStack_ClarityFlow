@@ -118,6 +118,8 @@ export function ClarificationVoiceInterview({
   const transcriptInputRef = useRef<HTMLTextAreaElement | null>(null);
   const lastSpokenTextRef = useRef<string>('');
   const activeFollowUpRef = useRef<GroundedFollowUpAssessment | null>(null);
+  const lastShownFollowUpRef = useRef<string | null>(null);
+  const isConfirmingRef = useRef<boolean>(false);
 
   const synthesisSupported = isSpeechSynthesisSupported();
   const recognitionSupported = isSpeechRecognitionSupported();
@@ -184,6 +186,7 @@ export function ClarificationVoiceInterview({
     setFollowUpHistory([]);
     setActiveFollowUp(null);
     activeFollowUpRef.current = null;
+    lastShownFollowUpRef.current = null;
     setContradictionChoice('CUSTOM');
     setErrorMessage(null);
     setIsEditingTranscript(false);
@@ -259,6 +262,9 @@ export function ClarificationVoiceInterview({
         const followUp = evaluateAnswerForFollowUp(currentItem, finalTranscript);
         const nextFollowUp = followUp.needsFollowUp ? followUp : null;
         activeFollowUpRef.current = nextFollowUp;
+        if (nextFollowUp?.followUpQuestion) {
+          lastShownFollowUpRef.current = nextFollowUp.followUpQuestion;
+        }
         setActiveFollowUp(nextFollowUp);
         setStatus('REVIEWING_ANSWER');
       },
@@ -297,6 +303,9 @@ export function ClarificationVoiceInterview({
       const check = evaluateAnswerForFollowUp(currentItem, nextValue);
       const nextFollowUp = check.needsFollowUp ? check : null;
       activeFollowUpRef.current = nextFollowUp;
+      if (nextFollowUp?.followUpQuestion) {
+        lastShownFollowUpRef.current = nextFollowUp.followUpQuestion;
+      }
       setActiveFollowUp(nextFollowUp);
     }
   };
@@ -325,6 +334,9 @@ export function ClarificationVoiceInterview({
       });
       const nextFollowUp = evaluation.needsFollowUp ? evaluation : null;
       activeFollowUpRef.current = nextFollowUp;
+      if (nextFollowUp?.followUpQuestion) {
+        lastShownFollowUpRef.current = nextFollowUp.followUpQuestion;
+      }
       setActiveFollowUp(nextFollowUp);
       if (!evaluation.needsFollowUp) {
         setStatusBanner(
@@ -343,7 +355,7 @@ export function ClarificationVoiceInterview({
   };
 
   const handleConfirmAnswer = async () => {
-    if (!currentItem) return;
+    if (!currentItem || isConfirmingRef.current) return;
     const trimmed = transcriptDraft.trim();
     if (!trimmed) {
       setErrorMessage('Provide or record a non-empty answer before confirming.');
@@ -351,6 +363,7 @@ export function ClarificationVoiceInterview({
       return;
     }
 
+    isConfirmingRef.current = true;
     stopAllMedia();
     setErrorMessage(null);
     setStatusBanner(null);
@@ -358,12 +371,25 @@ export function ClarificationVoiceInterview({
 
     try {
       if (currentItem.kind === 'question') {
+        const pendingFollowUp = lastShownFollowUpRef.current;
+        const alreadyRecorded =
+          pendingFollowUp &&
+          followUpHistory.some(
+            (turn) =>
+              turn.followUpQuestion === pendingFollowUp && turn.answerText === trimmed,
+          );
+        const effectiveFollowUpHistory =
+          pendingFollowUp && !alreadyRecorded && trimmed !== originalTranscript.trim()
+            ? recordFollowUpTurn(followUpHistory, pendingFollowUp, trimmed)
+            : followUpHistory;
+
         const result = await requestAnswerClarificationQuestion({
           questionId: currentItem.id,
           answerText: trimmed,
           analysis: draftAnalysis,
           originalTranscript: originalTranscript.trim() || trimmed,
-          followUpHistory: followUpHistory.length > 0 ? followUpHistory : undefined,
+          followUpHistory:
+            effectiveFollowUpHistory.length > 0 ? effectiveFollowUpHistory : undefined,
         });
         const nextResolved = resolvedIds.includes(currentItem.id)
           ? resolvedIds
@@ -396,6 +422,11 @@ export function ClarificationVoiceInterview({
         );
         resetDraftForNextItem();
         setCurrentIndex(0);
+
+        const nextQueue = buildVoiceInterviewQueue(result.analysis, nextResolved, skippedIds);
+        if (voiceSettings.autoReadNext && nextQueue[0]) {
+          handleReadItem(nextQueue[0]);
+        }
       }
     } catch (err) {
       setErrorMessage(
@@ -404,6 +435,8 @@ export function ClarificationVoiceInterview({
           : 'Failed to save confirmed answer. Your transcript is preserved below to retry.',
       );
       setStatus('ERROR');
+    } finally {
+      isConfirmingRef.current = false;
     }
   };
 

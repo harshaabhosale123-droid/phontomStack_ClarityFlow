@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { isContradictionResolved } from './briefWorkflow';
 import type {
   AnalysisRecord,
   ProjectRecord,
@@ -98,6 +99,60 @@ class PdfCursor {
   }
 }
 
+export interface ProjectBriefPdfBullet {
+  label: string;
+  detail?: string;
+}
+
+export function buildProjectBriefPdfExportData(options: {
+  analysis: AnalysisRecord;
+}): {
+  contradictions: ProjectBriefPdfBullet[];
+  clarificationQuestions: ProjectBriefPdfBullet[];
+} {
+  const { analysis } = options;
+  const sa = analysis.structuredAnalysis;
+  const resolvedIds = analysis.resolvedQuestionIds || [];
+
+  const contradictions: ProjectBriefPdfBullet[] = sa.contradictions.map((c) => {
+    const isResolved =
+      c.status === 'RESOLVED' || isContradictionResolved(resolvedIds, c.id);
+    const statusLabel = isResolved ? '[RESOLVED] ' : '[OPEN] ';
+    const resolutionText = c.resolution?.clarifiedInstructionSummary
+      ? ` | Resolution: ${c.resolution.clarifiedInstructionSummary}`
+      : isResolved
+        ? ' | Resolution: Marked resolved in brief review'
+        : '';
+    return {
+      label: `${statusLabel}[${c.id}] ${c.firstStatement} vs. ${c.secondStatement}`,
+      detail: `Quote A (${c.firstQuoteVerified ? 'Verified' : 'Unverified'}): "${c.firstEvidenceQuotation}" | Quote B (${c.secondQuoteVerified ? 'Verified' : 'Unverified'}): "${c.secondEvidenceQuotation}" | Question: ${c.clarificationQuestion}${resolutionText}`,
+    };
+  });
+
+  const clarificationQuestions: ProjectBriefPdfBullet[] = sa.clarificationQuestions.map((q) => {
+    const hasAnswer = Boolean(q.clientAnswer && q.clientAnswer.trim());
+    const isResolved = q.status === 'ANSWERED' || resolvedIds.includes(q.id);
+    const statusLabel = hasAnswer || q.status === 'ANSWERED'
+      ? '[ANSWERED] '
+      : isResolved
+        ? '[RESOLVED] '
+        : '';
+    const detailParts = [q.reason];
+    if (hasAnswer) {
+      detailParts.push(`Client Answer: ${q.clientAnswer!.trim()}`);
+    }
+    if (q.followUpHistory && q.followUpHistory.length > 0) {
+      detailParts.push(`Follow-up Clarifications Recorded: ${q.followUpHistory.length}`);
+    }
+    return {
+      label: `${statusLabel}[${q.priority}] ${q.questionText}`,
+      detail: detailParts.join(' | '),
+    };
+  });
+
+  return { contradictions, clarificationQuestions };
+}
+
 export function exportProjectBriefPdf(options: {
   project: ProjectRecord;
   analysis: AnalysisRecord;
@@ -107,6 +162,7 @@ export function exportProjectBriefPdf(options: {
   const { project, analysis, approvedScopeVersion, includeInternalNotes } = options;
   const sa = analysis.structuredAnalysis;
   const pdf = new PdfCursor();
+  const exportData = buildProjectBriefPdfExportData({ analysis });
 
   pdf.addHeader(
     `Project Brief: ${project.projectName}`,
@@ -159,14 +215,11 @@ export function exportProjectBriefPdf(options: {
   }
 
   pdf.addSectionTitle('5. Detected Contradictions');
-  if (sa.contradictions.length === 0) {
+  if (exportData.contradictions.length === 0) {
     pdf.addParagraph('No contradictions detected.', true);
   } else {
-    sa.contradictions.forEach((c) => {
-      pdf.addBullet(
-        `[${c.id}] ${c.firstStatement} vs. ${c.secondStatement}`,
-        `Quote A (${c.firstQuoteVerified ? 'Verified' : 'Unverified'}): "${c.firstEvidenceQuotation}" | Quote B (${c.secondQuoteVerified ? 'Verified' : 'Unverified'}): "${c.secondEvidenceQuotation}" | Question: ${c.clarificationQuestion}`,
-      );
+    exportData.contradictions.forEach((entry) => {
+      pdf.addBullet(entry.label, entry.detail);
     });
   }
 
@@ -180,12 +233,11 @@ export function exportProjectBriefPdf(options: {
   }
 
   pdf.addSectionTitle('7. Clarification Questions');
-  if (sa.clarificationQuestions.length === 0) {
+  if (exportData.clarificationQuestions.length === 0) {
     pdf.addParagraph('No open clarification questions.', true);
   } else {
-    sa.clarificationQuestions.forEach((q) => {
-      const resolved = analysis.resolvedQuestionIds.includes(q.id) ? '[RESOLVED] ' : '';
-      pdf.addBullet(`${resolved}[${q.priority}] ${q.questionText}`, q.reason);
+    exportData.clarificationQuestions.forEach((entry) => {
+      pdf.addBullet(entry.label, entry.detail);
     });
   }
 

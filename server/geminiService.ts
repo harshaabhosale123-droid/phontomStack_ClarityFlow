@@ -480,7 +480,12 @@ export async function draftProposalSections(input: {
     throw new Error('Gemini returned an empty proposal draft.');
   }
 
-  const parsedJson = JSON.parse(text) as unknown;
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(text);
+  } catch {
+    throw new Error('Gemini returned malformed JSON for proposal draft.');
+  }
   const validated = RawDraftProposalSchema.safeParse(parsedJson);
   if (!validated.success) {
     throw new Error('Proposal draft validation failed.');

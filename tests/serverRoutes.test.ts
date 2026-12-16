@@ -249,6 +249,65 @@ describe('ClarityFlow Server Security & Endpoints', () => {
 
     const notifRes = await fetch(`${baseUrl}/api/notifications`);
     expect(notifRes.status).toBe(401);
+
+    const proposalRes = await fetch(`${baseUrl}/api/ai/draft-proposal`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer invalid.jwt.token',
+      },
+      body: JSON.stringify({
+        projectName: 'Portal',
+        clientName: 'Jordan',
+        confirmedScope: ['Booking calendar'],
+        deliverables: ['Web app'],
+      }),
+    });
+    expect(proposalRes.status).toBe(401);
+  });
+
+  it('serves sitemap.xml, robots.txt, favicon.svg, and SEO metadata on / cleanly', async () => {
+    const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
+    expect(sitemapRes.status).toBe(200);
+    expect(sitemapRes.headers.get('content-type') || '').toMatch(/xml/i);
+    const sitemapXml = await sitemapRes.text();
+    expect(sitemapXml).toContain('<loc>https://clarityflow.cv/</loc>');
+    expect(sitemapXml).not.toContain('#workspace');
+    expect(sitemapXml).not.toContain('/auth');
+    expect(sitemapXml).not.toContain('/api');
+
+    const robotsRes = await fetch(`${baseUrl}/robots.txt`);
+    expect(robotsRes.status).toBe(200);
+    expect(robotsRes.headers.get('content-type') || '').toMatch(/text\/plain/i);
+    const robotsTxt = await robotsRes.text();
+    expect(robotsTxt).toContain('Allow: /');
+    expect(robotsTxt).toContain('Disallow: /api/');
+    expect(robotsTxt).toContain('Disallow: /auth/');
+    expect(robotsTxt).toContain('Sitemap: https://clarityflow.cv/sitemap.xml');
+
+    const faviconRes = await fetch(`${baseUrl}/favicon.svg`);
+    expect(faviconRes.status).toBe(200);
+    expect(faviconRes.headers.get('content-type') || '').toMatch(/svg/i);
+
+    const homeRes = await fetch(`${baseUrl}/`);
+    expect(homeRes.status).toBe(200);
+    const html = await homeRes.text();
+    expect(html).toContain('<title>ClarityFlow – AI-Powered Project Brief Reviewer</title>');
+    expect(html).toContain(
+      'Turn unclear client requests into clear project briefs with ClarityFlow. Verify requirements against original evidence, detect contradictions, and prioritize clarification questions.',
+    );
+    expect(html).toContain('<link rel="canonical" href="https://clarityflow.cv/" />');
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />');
+    expect(html).toContain('property="og:url" content="https://clarityflow.cv/"');
+    expect(html).toMatch(
+      /property="og:image"\s+content="https:\/\/clarityflow\.cv\/assets\/aistudio\/Screenshot_2026-12-09_220004_422410d9\.png"/,
+    );
+    expect(html).toContain('name="twitter:card" content="summary_large_image"');
+    expect(html).toContain(
+      '<meta name="google-site-verification" content="-8R7ZaEpKD6GATBCyZl4d44KIf07cFis9kJcEuQg7ak" />',
+    );
+    expect(html).toContain('"@type": "SoftwareApplication"');
+    expect(html).toContain('"@type": "Organization"');
   });
 });
 

@@ -172,14 +172,15 @@ export function ProjectBriefsView({
     nextAnalysis: StructuredAnalysis,
     nextResolvedIds: string[],
   ) => {
+    if (activeAnalysis) {
+      await updateAnalysis(activeAnalysis.analysisId, {
+        structuredAnalysis: nextAnalysis,
+        internalNotes,
+        resolvedQuestionIds: nextResolvedIds,
+      });
+    }
     setDraftAnalysis(nextAnalysis);
     setResolvedIds(nextResolvedIds);
-    if (!activeAnalysis) return;
-    await updateAnalysis(activeAnalysis.analysisId, {
-      structuredAnalysis: nextAnalysis,
-      internalNotes,
-      resolvedQuestionIds: nextResolvedIds,
-    });
     await onRefresh();
     setMessage('Confirmed clarification answer saved to Supabase.');
   };

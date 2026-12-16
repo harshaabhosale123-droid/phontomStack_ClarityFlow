@@ -254,14 +254,15 @@ export function NewAnalysisView({
     nextAnalysis: StructuredAnalysis,
     nextResolvedIds: string[],
   ) => {
+    if (latestSaved) {
+      await updateAnalysis(latestSaved.analysisId, {
+        structuredAnalysis: nextAnalysis,
+        internalNotes,
+        resolvedQuestionIds: nextResolvedIds,
+      });
+    }
     setDraftAnalysis(nextAnalysis);
     setResolvedIds(nextResolvedIds);
-    if (!latestSaved) return;
-    await updateAnalysis(latestSaved.analysisId, {
-      structuredAnalysis: nextAnalysis,
-      internalNotes,
-      resolvedQuestionIds: nextResolvedIds,
-    });
     await onRefresh();
     setStatusMessage('Confirmed clarification answer saved to Supabase.');
   };

@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /auth/
+Disallow: /auth-callback.html
+
+Sitemap: https://clarityflow.cv/sitemap.xml

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  answerClarificationQuestion,
   assessQuoteRequirementAlignment,
   detectConditionalLanguage,
   sanitizeAndVerifyAnalysis,
   sanitizeAndVerifyScopeGuard,
+  sanitizePartialAiAnalysis,
   verifyExactQuotation,
 } from '../src/shared/analysisEngine';
 import { ScopeGuardRequestSchema, RawAnalysisSchema, RawScopeGuardSchema } from '../src/shared/schemas';
@@ -549,6 +551,120 @@ describe('ClarityFlow TypeScript Evidence & Safeguard Engine', () => {
     expect(verified.requirements[3].classification).toBe('CONFIRMED');
     expect(verified.verificationSummary?.semanticVerificationCompleted).toBe(false);
     expect(verified.verificationSummary?.suspectedMismatches).toBe(3);
+  });
+
+  it('safely normalizes partial or malformed AI JSON through full evidence, contradiction, and prioritization safeguards', () => {
+    const source =
+      'Build an online booking portal. Maybe add SMS reminders in Phase 2. Launch in 2 weeks or wait 8 weeks.';
+    const partial = {
+      projectOverview: {
+        summary: 'Booking portal',
+        supportingEvidence: 'Build an online booking portal.',
+      },
+      requirements: [
+        {
+          id: 'REQ-1',
+          description: 'Online booking portal',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'Build an online booking portal.',
+        },
+        {
+          // Fabricated quote + missing classification -> must never become CONFIRMED
+          description: 'Offline iOS app',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'Must include native iOS offline sync',
+        },
+        {
+          id: 'REQ-1', // duplicate ID must be deduplicated cleanly
+          description: 'SMS reminders',
+          classification: 'CONFIRMED',
+          evidenceQuotation: 'Maybe add SMS reminders in Phase 2.',
+        },
+      ],
+      contradictions: [
+        {
+          firstStatement: 'Launch in 2 weeks',
+          firstEvidenceQuotation: 'Launch in 2 weeks',
+          secondStatement: 'Wait 8 weeks',
+          secondEvidenceQuotation: 'wait 8 weeks',
+          clarificationQuestion: 'Should we target 2 weeks or 8 weeks for launch?',
+        },
+      ],
+      clarificationQuestions: [
+        {
+          questionText: 'Should we target 2 weeks or 8 weeks for launch?',
+          relatedRequirementId: 'REQ-1',
+        },
+      ],
+    };
+
+    const sanitized = sanitizePartialAiAnalysis(source, partial);
+    expect(sanitized.requirements).toHaveLength(3);
+    expect(new Set(sanitized.requirements.map((r) => r.id)).size).toBe(3);
+    expect(sanitized.requirements[0].evidenceVerified).toBe(true);
+    expect(sanitized.requirements[1].evidenceVerified).toBe(false);
+    expect(sanitized.requirements[1].classification).toBe('UNCLEAR');
+    expect(sanitized.requirements[2].isConditional).toBe(true);
+    expect(sanitized.requirements[2].classification).toBe('UNCLEAR');
+    expect(sanitized.contradictions).toHaveLength(1);
+    expect(sanitized.contradictions[0].status).toBe('OPEN');
+    expect(sanitized.clarificationQuestions[0].priority).toBeDefined();
+    expect(typeof sanitized.clarificationQuestions[0].impactScore).toBe('number');
+  });
+
+  it('handles repeated answer submissions idempotently and rejects empty answers or unknown question IDs', () => {
+    const source = 'Need Stripe or PayPal checkout and optional blog.';
+    const raw = RawAnalysisSchema.parse({
+      projectOverview: { summary: 'Checkout site', supportingEvidence: source },
+      clientObjectives: [],
+      requirements: [],
+      missingInformation: [],
+      contradictions: [],
+      requestedDeliverables: [],
+      knownConstraints: [],
+      unresolvedDecisions: [],
+      clarificationQuestions: [
+        {
+          id: 'Q-PAY',
+          questionText: 'Which payment gateway should be integrated?',
+          reason: 'Impacts checkout architecture.',
+          relatedRequirementId: 'GENERAL',
+          priority: 'HIGH',
+        },
+      ],
+    });
+    const base = sanitizeAndVerifyAnalysis(source, raw);
+
+    expect(() =>
+      answerClarificationQuestion(base, {
+        questionId: 'Q-PAY',
+        answerText: '   ',
+      }),
+    ).toThrow(/non-empty answer/i);
+
+    expect(() =>
+      answerClarificationQuestion(base, {
+        questionId: 'Q-UNKNOWN',
+        answerText: 'Stripe',
+      }),
+    ).toThrow(/not found/i);
+
+    const first = answerClarificationQuestion(base, {
+      questionId: 'Q-PAY',
+      answerText: 'Stripe',
+      originalTranscript: 'Stripe',
+    });
+    const second = answerClarificationQuestion(first.analysis, {
+      questionId: 'Q-PAY',
+      answerText: 'Stripe Checkout with Apple Pay',
+      originalTranscript: 'Stripe Checkout with Apple Pay',
+    });
+
+    expect(second.answeredQuestion.status).toBe('ANSWERED');
+    expect(second.answeredQuestion.clientAnswer).toBe('Stripe Checkout with Apple Pay');
+    // Original first spoken transcript remains preserved
+    expect(second.answeredQuestion.originalTranscript).toBe('Stripe');
+    expect(second.answeredQuestion.questionText).toBe('Which payment gateway should be integrated?');
   });
 });
 

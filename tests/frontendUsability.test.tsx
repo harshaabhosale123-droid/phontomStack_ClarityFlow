@@ -6,8 +6,11 @@ import { PublicHeader } from '../src/components/PublicHeader';
 import { WorkspaceShell } from '../src/components/WorkspaceShell';
 import {
   computeBriefWorkflowGuidance,
+  countResolvedContradictions,
+  countResolvedQuestions,
   describeRequirementVerification,
 } from '../src/lib/briefWorkflow';
+import { buildProjectBriefPdfExportData } from '../src/lib/pdfExport';
 import { LandingPage } from '../src/pages/LandingPage';
 import { HowItWorksView } from '../src/pages/workspace/HowItWorksView';
 import { NewAnalysisView } from '../src/pages/workspace/NewAnalysisView';
@@ -622,5 +625,76 @@ describe('ClarityFlow frontend usability and workflow', () => {
     expect(howItWorksHtml).toContain('QUOTE VERIFIED');
     expect(howItWorksHtml).toContain('MISMATCH SUSPECTED');
     expect(howItWorksHtml).toContain('Answer Important Questions');
+  });
+
+  it('keeps workflow resolved counters and PDF export synchronized with ANSWERED questions and RESOLVED contradictions', () => {
+    const analysis = makeSampleAnalysis();
+    analysis.contradictions[0] = {
+      ...analysis.contradictions[0],
+      status: 'RESOLVED',
+      resolution: {
+        resolvedByClient: true,
+        chosenOption: 'B',
+        clarificationText: 'Confirmed 8-week launch schedule.',
+        clarifiedInstructionSummary:
+          'Client confirmed Statement B ("Launch in 8 weeks"): Confirmed 8-week launch schedule.',
+        resolvedAt: '2026-12-01T00:00:00Z',
+      },
+    };
+    analysis.clarificationQuestions[0] = {
+      ...analysis.clarificationQuestions[0],
+      status: 'ANSWERED',
+      clientAnswer: 'Phase 2 only; keep v1 focused on email reminders.',
+      followUpHistory: [
+        {
+          followUpQuestion: 'Should SMS reminders be included in v1 or Phase 2?',
+          answerText: 'Phase 2 only; keep v1 focused on email reminders.',
+          askedAt: '2026-12-01T00:00:00Z',
+        },
+      ],
+    };
+
+    // Even when resolvedQuestionIds is empty, status === 'ANSWERED' / 'RESOLVED' stays synchronized
+    expect(countResolvedQuestions(analysis, [])).toBe(1);
+    expect(countResolvedContradictions(analysis, [])).toBe(1);
+
+    const guidance = computeBriefWorkflowGuidance({
+      currentStep: 4,
+      hasSavedAnalysis: true,
+      confirmedSteps: [2, 3],
+      analysis,
+      resolvedIds: [],
+      hasApprovedScope: false,
+    });
+    expect(guidance.nextActionText).toContain('1 of 2 question(s) marked answered');
+
+    const analysisRecord: AnalysisRecord = {
+      analysisId: 'anl_pdf',
+      ownerUid: 'usr_1',
+      projectId: 'prj_1',
+      originalClientRequest: analysis.sourceText || '',
+      structuredAnalysis: analysis,
+      internalNotes: '',
+      resolvedQuestionIds: [],
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+
+    const pdfData = buildProjectBriefPdfExportData({ analysis: analysisRecord });
+    // Preserves both original quotes while including resolution summary
+    expect(pdfData.contradictions[0].label).toContain('[RESOLVED]');
+    expect(pdfData.contradictions[0].detail).toContain('Launch in 2 weeks');
+    expect(pdfData.contradictions[0].detail).toContain('Launch in 8 weeks');
+    expect(pdfData.contradictions[0].detail).toContain(
+      'Resolution: Client confirmed Statement B ("Launch in 8 weeks"): Confirmed 8-week launch schedule.',
+    );
+
+    // Includes answered status, client answer, and follow-up count
+    expect(pdfData.clarificationQuestions[0].label).toContain('[ANSWERED]');
+    expect(pdfData.clarificationQuestions[0].detail).toContain(
+      'Client Answer: Phase 2 only; keep v1 focused on email reminders.',
+    );
+    expect(pdfData.clarificationQuestions[0].detail).toContain('Follow-up Clarifications Recorded: 1');
+    expect(pdfData.clarificationQuestions[1].label).not.toContain('[ANSWERED]');
   });
 });

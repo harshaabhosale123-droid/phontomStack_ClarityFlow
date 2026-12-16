@@ -57,7 +57,9 @@ export function countResolvedQuestions(
   resolvedIds: string[],
 ): number {
   if (!analysis) return 0;
-  return analysis.clarificationQuestions.filter((q) => resolvedIds.includes(q.id)).length;
+  return analysis.clarificationQuestions.filter(
+    (q) => q.status === 'ANSWERED' || resolvedIds.includes(q.id),
+  ).length;
 }
 
 export function countResolvedContradictions(
@@ -65,7 +67,9 @@ export function countResolvedContradictions(
   resolvedIds: string[],
 ): number {
   if (!analysis) return 0;
-  return analysis.contradictions.filter((c) => isContradictionResolved(resolvedIds, c.id)).length;
+  return analysis.contradictions.filter(
+    (c) => c.status === 'RESOLVED' || isContradictionResolved(resolvedIds, c.id),
+  ).length;
 }
 
 export interface BriefWorkflowStateInput {
