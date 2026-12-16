@@ -314,9 +314,9 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     const homeRes = await fetch(`${baseUrl}/`);
     expect(homeRes.status).toBe(200);
     const html = await homeRes.text();
-    expect(html).toContain('<title>ClarityFlow – AI-Powered Project Brief Reviewer</title>');
+    expect(html).toContain('<title>ClarityFlow – AI Project Brief Reviewer | Evidence-Based Requirements</title>');
     expect(html).toContain(
-      'Turn unclear client requests into clear project briefs with ClarityFlow. Verify requirements against original evidence, detect contradictions, and prioritize clarification questions.',
+      'Turn unclear client requests into reliable project briefs with ClarityFlow. Verify requirements against original evidence, detect contradictions, prioritize clarification questions, and create editable project briefs with AI.',
     );
     expect(html).toContain('<link rel="canonical" href="https://clarityflow.cv/" />');
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />');

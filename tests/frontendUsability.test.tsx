@@ -228,7 +228,7 @@ describe('ClarityFlow frontend usability and workflow', () => {
     expect(html).toContain('NEVER ASSUME. ALWAYS CLARIFY.');
     expect(html).toContain('Turn Unclear Client Requests Into Clear Project Briefs.');
     expect(html).toContain(
-      'ClarityFlow helps freelancers and agencies review client messages, verify extracted requirements against original statements, identify contradictions and prioritize important clarification questions before approving project scope.',
+      'ClarityFlow helps freelancers, developers and project teams transform informal client requests into structured, evidence-backed project briefs. Identify confirmed requirements, uncover missing information, preserve contradictions and ask the right questions before development begins.',
     );
     expect(html).toContain('Create New Brief');
     expect(html).toContain('See How It Works');

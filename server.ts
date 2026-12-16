@@ -827,6 +827,49 @@ export async function createApp(httpServer?: http.Server) {
     res.status(404).json({ error: 'API route not found.' });
   });
 
+  app.get('/sitemap.xml', (_req, res) => {
+    const p = path.resolve(process.cwd(), 'public', 'sitemap.xml');
+    if (fs.existsSync(p)) {
+      res.type('application/xml').sendFile(p);
+      return;
+    }
+    const distP = path.resolve(process.cwd(), 'dist', 'sitemap.xml');
+    if (fs.existsSync(distP)) {
+      res.type('application/xml').sendFile(distP);
+      return;
+    }
+    res.status(404).send('Sitemap not found');
+  });
+
+  app.get('/robots.txt', (_req, res) => {
+    const p = path.resolve(process.cwd(), 'public', 'robots.txt');
+    if (fs.existsSync(p)) {
+      res.type('text/plain').sendFile(p);
+      return;
+    }
+    const distP = path.resolve(process.cwd(), 'dist', 'robots.txt');
+    if (fs.existsSync(distP)) {
+      res.type('text/plain').sendFile(distP);
+      return;
+    }
+    res.status(404).send('Robots.txt not found');
+  });
+
+  app.get(['/favicon.svg', '/favicon-96x96.png', '/apple-touch-icon.png', '/favicon.ico'], (req, res) => {
+    const fileName = path.basename(req.path);
+    const pubPath = path.resolve(process.cwd(), 'public', fileName);
+    if (fs.existsSync(pubPath)) {
+      res.sendFile(pubPath);
+      return;
+    }
+    const distPath = path.resolve(process.cwd(), 'dist', fileName);
+    if (fs.existsSync(distPath)) {
+      res.sendFile(distPath);
+      return;
+    }
+    res.status(404).send('Favicon asset not found');
+  });
+
   const authCallbackHtmlPath = path.resolve(process.cwd(), 'public', 'auth-callback.html');
 
   app.get(['/auth/callback', '/auth/callback/', '/auth-callback.html'], (_req, res) => {
@@ -872,9 +915,14 @@ export async function createApp(httpServer?: http.Server) {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.sendFile(indexFile);
-      } else {
-        res.status(404).send('Build output not found. Run npm run build first.');
+        return;
       }
+      const rootIndex = path.resolve(process.cwd(), 'index.html');
+      if (fs.existsSync(rootIndex)) {
+        res.sendFile(rootIndex);
+        return;
+      }
+      res.status(404).send('Build output not found. Run npm run build first.');
     });
   }
 

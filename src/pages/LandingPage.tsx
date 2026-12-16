@@ -326,9 +326,7 @@ export function LandingPage({
                 </div>
 
                 <p className="text-base sm:text-lg text-slate-200 leading-relaxed max-w-xl">
-                  ClarityFlow helps freelancers and agencies review client messages, verify
-                  extracted requirements against original statements, identify contradictions and
-                  prioritize important clarification questions before approving project scope.
+                  ClarityFlow helps freelancers, developers and project teams transform informal client requests into structured, evidence-backed project briefs. Identify confirmed requirements, uncover missing information, preserve contradictions and ask the right questions before development begins.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
