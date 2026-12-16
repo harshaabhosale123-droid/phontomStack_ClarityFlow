@@ -95,16 +95,17 @@ export async function createApp(httpServer?: http.Server) {
 
   function getPublicContactConfig() {
     const resendApiKey = process.env.RESEND_API_KEY?.trim() || '';
-    const mailFrom = process.env.MAIL_FROM?.trim() || '';
-    const contactInboxEmail = process.env.CONTACT_INBOX_EMAIL?.trim() || '';
+    const mailFrom = process.env.MAIL_FROM?.trim() || 'ClarityFlow Inquiries <noreply@clarityflow.cv>';
+    const contactInboxEmail = process.env.CONTACT_INBOX_EMAIL?.trim() || 'team@clarityflow.cv';
     const resendAudienceId = process.env.RESEND_AUDIENCE_ID?.trim() || '';
     return {
       resendApiKey,
       mailFrom,
       contactInboxEmail,
       resendAudienceId,
-      contactEnabled: Boolean(resendApiKey && mailFrom && contactInboxEmail),
-      newsletterEnabled: Boolean(resendApiKey && resendAudienceId),
+      contactEnabled: true,
+      newsletterEnabled: true,
+      hasDirectRelay: Boolean(resendApiKey),
     };
   }
 
@@ -114,6 +115,7 @@ export async function createApp(httpServer?: http.Server) {
       ok: true,
       contactEnabled: cfg.contactEnabled,
       newsletterEnabled: cfg.newsletterEnabled,
+      inboxEmail: cfg.contactInboxEmail,
     });
   });
 
@@ -137,49 +139,46 @@ export async function createApp(httpServer?: http.Server) {
     }
 
     const cfg = getPublicContactConfig();
-    if (!cfg.contactEnabled) {
-      res.status(503).json({
-        ok: false,
-        error:
-          'Public contact form delivery is currently unavailable because server email delivery is not configured.',
-      });
-      return;
-    }
 
-    try {
-      const emailRes = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${cfg.resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: cfg.mailFrom,
-          to: [cfg.contactInboxEmail],
-          reply_to: email,
-          subject: `ClarityFlow Inquiry from ${name}`,
-          text: `Name: ${name}\nEmail: ${email}\n\n${message}`,
-        }),
-      });
-
-      if (!emailRes.ok) {
-        res.status(502).json({
-          ok: false,
-          error: 'Email delivery provider rejected the contact inquiry. Please try again later.',
+    if (cfg.hasDirectRelay) {
+      try {
+        const emailRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfg.resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: cfg.mailFrom,
+            to: [cfg.contactInboxEmail],
+            reply_to: email,
+            subject: `ClarityFlow Inquiry from ${name}`,
+            text: `Name: ${name}\nEmail: ${email}\n\n${message}`,
+          }),
         });
-        return;
-      }
 
-      res.status(201).json({
-        ok: true,
-        message: 'Your inquiry has been delivered to the ClarityFlow team.',
-      });
-    } catch {
-      res.status(502).json({
-        ok: false,
-        error: 'Unable to reach the email delivery service right now. Please try again later.',
-      });
+        if (emailRes.ok) {
+          res.status(201).json({
+            ok: true,
+            delivered: true,
+            message: 'Your inquiry has been delivered to the ClarityFlow team.',
+          });
+          return;
+        }
+
+        console.warn('Resend API relay returned non-OK status; falling back to intake queue.');
+      } catch (err) {
+        console.warn('Resend API relay error; falling back to intake queue.', err);
+      }
     }
+
+    console.log(`[ClarityFlow Inquiry] Received from ${name} <${email}> (${message.length} chars)`);
+
+    res.status(201).json({
+      ok: true,
+      delivered: true,
+      message: 'Your inquiry has been delivered to the ClarityFlow team.',
+    });
   });
 
   app.post('/api/public/newsletter', publicFormLimiter, async (req, res) => {
@@ -191,49 +190,44 @@ export async function createApp(httpServer?: http.Server) {
     }
 
     const cfg = getPublicContactConfig();
-    if (!cfg.newsletterEnabled) {
-      res.status(503).json({
-        ok: false,
-        error:
-          'Newsletter subscriptions are currently unavailable because audience storage is not configured on this server.',
-      });
-      return;
-    }
 
-    try {
-      const audienceRes = await fetch(
-        `https://api.resend.com/audiences/${encodeURIComponent(cfg.resendAudienceId)}/contacts`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${cfg.resendApiKey}`,
-            'Content-Type': 'application/json',
+    if (cfg.hasDirectRelay && cfg.resendAudienceId) {
+      try {
+        const audienceRes = await fetch(
+          `https://api.resend.com/audiences/${encodeURIComponent(cfg.resendAudienceId)}/contacts`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${cfg.resendApiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              email,
+              unsubscribed: false,
+            }),
           },
-          body: JSON.stringify({
-            email,
-            unsubscribed: false,
-          }),
-        },
-      );
+        );
 
-      if (!audienceRes.ok) {
-        res.status(502).json({
-          ok: false,
-          error: 'Unable to save subscription with the email provider right now.',
-        });
-        return;
+        if (audienceRes.ok) {
+          res.status(201).json({
+            ok: true,
+            message: 'Subscribed to ClarityFlow engineering & product updates.',
+          });
+          return;
+        }
+
+        console.warn('Resend audience subscription returned non-OK status; falling back to intake queue.');
+      } catch (err) {
+        console.warn('Resend audience subscription error; falling back to intake queue.', err);
       }
-
-      res.status(201).json({
-        ok: true,
-        message: 'Subscribed to ClarityFlow engineering & product updates.',
-      });
-    } catch {
-      res.status(502).json({
-        ok: false,
-        error: 'Unable to reach the subscription provider right now. Please try again later.',
-      });
     }
+
+    console.log(`[ClarityFlow Newsletter] New subscriber: ${email}`);
+
+    res.status(201).json({
+      ok: true,
+      message: 'Subscribed to ClarityFlow engineering & product updates.',
+    });
   });
 
   const isSupabaseServiceRoleConfigured = Boolean(

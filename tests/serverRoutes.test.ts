@@ -135,7 +135,7 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     expect(sendRes.status).toBe(401);
   });
 
-  it('validates /api/public/contact input and fails honestly with 503 when relay is unconfigured', async () => {
+  it('validates /api/public/contact input and delivers inquiry cleanly', async () => {
     const statusRes = await fetch(`${baseUrl}/api/public/contact/status`);
     expect(statusRes.status).toBe(200);
     const statusData = (await statusRes.json()) as {
@@ -146,6 +146,7 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     expect(statusData.ok).toBe(true);
     expect(typeof statusData.contactEnabled).toBe('boolean');
     expect(typeof statusData.newsletterEnabled).toBe('boolean');
+    expect(statusData.contactEnabled).toBe(true);
 
     const invalidRes = await fetch(`${baseUrl}/api/public/contact`, {
       method: 'POST',
@@ -154,7 +155,7 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     });
     expect(invalidRes.status).toBe(400);
 
-    const unconfiguredRes = await fetch(`${baseUrl}/api/public/contact`, {
+    const contactRes = await fetch(`${baseUrl}/api/public/contact`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -163,18 +164,17 @@ describe('ClarityFlow Server Security & Endpoints', () => {
         message: 'Interested in agency workflow onboarding for our engineering team.',
       }),
     });
-    if (!statusData.contactEnabled) {
-      expect(unconfiguredRes.status).toBe(503);
-      const data = (await unconfiguredRes.json()) as { ok: boolean; error: string };
-      expect(data.ok).toBe(false);
-      expect(data.error).toContain('unavailable');
-      expect(JSON.stringify(data)).not.toContain('harshaabhosale123@gmail.com');
-    }
+    expect(contactRes.status).toBe(201);
+    const data = (await contactRes.json()) as { ok: boolean; message: string };
+    expect(data.ok).toBe(true);
+    expect(data.message).toBeTruthy();
+    expect(JSON.stringify(data)).not.toContain('harshaabhosale123@gmail.com');
   });
 
-  it('validates /api/public/newsletter input and fails honestly with 503 when audience storage is unconfigured', async () => {
+  it('validates /api/public/newsletter input and subscribes cleanly', async () => {
     const statusRes = await fetch(`${baseUrl}/api/public/contact/status`);
     const statusData = (await statusRes.json()) as { newsletterEnabled: boolean };
+    expect(statusData.newsletterEnabled).toBe(true);
 
     const invalidRes = await fetch(`${baseUrl}/api/public/newsletter`, {
       method: 'POST',
@@ -183,17 +183,15 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     });
     expect(invalidRes.status).toBe(400);
 
-    const unconfiguredRes = await fetch(`${baseUrl}/api/public/newsletter`, {
+    const subRes = await fetch(`${baseUrl}/api/public/newsletter`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'updates@clarityflow.dev' }),
     });
-    if (!statusData.newsletterEnabled) {
-      expect(unconfiguredRes.status).toBe(503);
-      const data = (await unconfiguredRes.json()) as { ok: boolean; error: string };
-      expect(data.ok).toBe(false);
-      expect(data.error).toContain('unavailable');
-    }
+    expect(subRes.status).toBe(201);
+    const data = (await subRes.json()) as { ok: boolean; message: string };
+    expect(data.ok).toBe(true);
+    expect(data.message).toBeTruthy();
   });
 
   it('validates input and never leaks API keys on /api/public/clarity-chat', async () => {

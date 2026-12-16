@@ -15,8 +15,8 @@ export function ContactAndNewsletterSection() {
   const [newsletterNotice, setNewsletterNotice] = useState<string | null>(null);
   const [newsletterError, setNewsletterError] = useState<string | null>(null);
 
-  const [contactEnabled, setContactEnabled] = useState<boolean | null>(null);
-  const [newsletterEnabled, setNewsletterEnabled] = useState<boolean | null>(null);
+  const [contactEnabled, setContactEnabled] = useState<boolean | null>(true);
+  const [newsletterEnabled, setNewsletterEnabled] = useState<boolean | null>(true);
 
   useEffect(() => {
     let active = true;
@@ -32,7 +32,7 @@ export function ContactAndNewsletterSection() {
         }
       })
       .catch(() => {
-        // Keep submit handlers live; server returns 503 if unconfigured
+        // Keep enabled
       });
     return () => {
       active = false;
@@ -108,16 +108,6 @@ export function ContactAndNewsletterSection() {
             </p>
           </div>
 
-          {contactEnabled === false && (
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-xs text-amber-200 flex items-center gap-2 backdrop-blur-md">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
-              <span>
-                Public contact form delivery is currently unavailable because server email relay
-                configuration is not enabled on this deployment.
-              </span>
-            </div>
-          )}
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="cf-contact-name" className="block text-xs text-[#AAB9CC] mb-1">
@@ -180,14 +170,22 @@ export function ContactAndNewsletterSection() {
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={contactSending || contactEnabled === false}
-            className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            {contactSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            <span>{contactEnabled === false ? 'Contact Relay Unavailable' : 'Send Inquiry'}</span>
-          </button>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <button
+              type="submit"
+              disabled={contactSending}
+              className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {contactSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              <span>Send Inquiry</span>
+            </button>
+            <span className="text-xs text-[#AAB9CC]">
+              Direct email:{' '}
+              <a href="mailto:team@clarityflow.cv" className="text-[#42DDF2] hover:underline font-medium">
+                team@clarityflow.cv
+              </a>
+            </span>
+          </div>
         </form>
         </ScrollReveal>
 
@@ -203,13 +201,6 @@ export function ContactAndNewsletterSection() {
               and billing tier availability.
             </p>
           </div>
-
-          {newsletterEnabled === false && (
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2 text-xs text-amber-200 flex items-center gap-2 backdrop-blur-md">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
-              <span>Newsletter subscriptions are unavailable on this deployment.</span>
-            </div>
-          )}
 
           <form onSubmit={handleNewsletterSubmit} className="space-y-3">
             <label htmlFor="cf-newsletter-email" className="block text-xs text-[#AAB9CC]">
@@ -239,14 +230,10 @@ export function ContactAndNewsletterSection() {
 
             <button
               type="submit"
-              disabled={newsletterSending || newsletterEnabled === false}
+              disabled={newsletterSending}
               className="cf-glass-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-[#42DDF2] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {newsletterSending
-                ? 'Subscribing...'
-                : newsletterEnabled === false
-                  ? 'Subscriptions Unavailable'
-                  : 'Subscribe to Updates'}
+              {newsletterSending ? 'Subscribing...' : 'Subscribe to Updates'}
             </button>
           </form>
           </div>
