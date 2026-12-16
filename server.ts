@@ -57,7 +57,7 @@ export async function createApp(httpServer?: http.Server) {
 
   const aiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 30,
+    max: 60,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many AI analysis requests. Please wait a few minutes and try again.' },

@@ -31,7 +31,7 @@ function createGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     const error = new Error(
-      'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
+      'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets or deployment environment.',
     );
     (error as Error & { statusCode?: number }).statusCode = 503;
     throw error;
@@ -43,30 +43,34 @@ function createGeminiClient(): GoogleGenAI {
       headers: {
         'User-Agent': 'aistudio-build',
       },
+      timeout: 50_000,
     },
   });
 }
 
 function buildThinkingConfig(model: string) {
   if (model.startsWith('gemini-4') || model.startsWith('gemini-3')) {
-    return { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } };
+    return { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } };
   }
   return {};
 }
 
 async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
   let lastError: unknown;
+  const startTime = Date.now();
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await fn();
     } catch (err) {
       lastError = err;
+      const elapsed = Date.now() - startTime;
       const msg = err instanceof Error ? err.message : String(err);
-      const isTransient = /429|503|RESOURCE_EXHAUSTED|UNAVAILABLE|timeout/i.test(msg);
-      if (!isTransient || attempt === maxAttempts) {
+      const isTransient = /429|503|RESOURCE_EXHAUSTED|UNAVAILABLE|timeout|socket/i.test(msg);
+      // Avoid a slow second attempt if the first attempt already consumed >20s
+      if (!isTransient || attempt === maxAttempts || elapsed > 20_000) {
         throw err;
       }
-      await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+      await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
     }
   }
   throw lastError;

@@ -26,8 +26,8 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   };
 }
 
-const AI_REQUEST_TIMEOUT_MS = 60_000;
-const STANDARD_REQUEST_TIMEOUT_MS = 25_000;
+const AI_REQUEST_TIMEOUT_MS = 120_000;
+const STANDARD_REQUEST_TIMEOUT_MS = 35_000;
 
 async function fetchJsonSafe<T>(
   url: string,
@@ -45,7 +45,9 @@ async function fetchJsonSafe<T>(
     return { res, data };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error('Request timed out. Please check your connection and try again.');
+      throw new Error(
+        'AI analysis is taking longer than expected. Please check your connection and retry, or use a shorter brief.',
+      );
     }
     throw err;
   } finally {
@@ -158,20 +160,23 @@ export async function requestVoiceFollowUpEvaluation(payload: {
   followUpQuestion: string;
 }> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/voice-followup', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-
-  const data = (await res.json()) as {
+  const { res, data } = await fetchJsonSafe<{
     evaluation?: {
       needsFollowUp: boolean;
       uncertaintyReason: string;
       followUpQuestion: string;
     };
     error?: string;
-  };
+  }>(
+    '/api/ai/voice-followup',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    AI_REQUEST_TIMEOUT_MS,
+  );
+
   if (!res.ok || !data.evaluation) {
     throw new Error(data.error || 'Unable to check follow-up question.');
   }
@@ -184,13 +189,16 @@ export async function requestScopeGuardEvaluation(payload: {
   newClientRequest: string;
 }): Promise<ScopeGuardEvaluation> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/scope-guard', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
+  const { res, data } = await fetchJsonSafe<{ evaluation?: ScopeGuardEvaluation; error?: string }>(
+    '/api/ai/scope-guard',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    AI_REQUEST_TIMEOUT_MS,
+  );
 
-  const data = (await res.json()) as { evaluation?: ScopeGuardEvaluation; error?: string };
   if (!res.ok || !data.evaluation) {
     throw new Error(data.error || 'Unable to evaluate scope change.');
   }
@@ -206,13 +214,16 @@ export async function requestProposalDraft(payload: {
   unresolvedDecisions?: string[];
 }): Promise<DraftProposalOutput> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/draft-proposal', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
+  const { res, data } = await fetchJsonSafe<{ draft?: DraftProposalOutput; error?: string }>(
+    '/api/ai/draft-proposal',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    AI_REQUEST_TIMEOUT_MS,
+  );
 
-  const data = (await res.json()) as { draft?: DraftProposalOutput; error?: string };
   if (!res.ok || !data.draft) {
     throw new Error(data.error || 'Unable to generate proposal structure.');
   }
@@ -230,16 +241,19 @@ export async function requestMailDraft(payload: {
   customContext?: string;
 }): Promise<{ subject: string; body: string }> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/draft-mail', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-
-  const data = (await res.json()) as {
+  const { res, data } = await fetchJsonSafe<{
     draft?: { subject: string; body: string };
     error?: string;
-  };
+  }>(
+    '/api/ai/draft-mail',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    AI_REQUEST_TIMEOUT_MS,
+  );
+
   if (!res.ok || !data.draft) {
     throw new Error(data.error || 'Unable to draft coordination email.');
   }
@@ -258,19 +272,21 @@ export async function sendServerMailDispatch(payload: {
   message: string;
 }> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/mail/send', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-
-  const data = (await res.json()) as {
+  const { res, data } = await fetchJsonSafe<{
     ok?: boolean;
     deliveredExternally?: boolean;
     provider?: 'portal_and_mailto' | 'resend_api';
     message?: string;
     error?: string;
-  };
+  }>(
+    '/api/mail/send',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    STANDARD_REQUEST_TIMEOUT_MS,
+  );
 
   if (!res.ok) {
     throw new Error(data.error || 'Unable to dispatch email notification.');
@@ -292,16 +308,19 @@ export async function requestClientBriefClarification(payload: {
   clientAnswers?: Record<string, string>;
 }): Promise<ClientRequestClarificationResult> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/clarify-client-request', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-
-  const data = (await res.json()) as {
+  const { res, data } = await fetchJsonSafe<{
     clarification?: ClientRequestClarificationResult;
     error?: string;
-  };
+  }>(
+    '/api/ai/clarify-client-request',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    AI_REQUEST_TIMEOUT_MS,
+  );
+
   if (!res.ok || !data.clarification) {
     throw new Error(data.error || 'Unable to clarify project request with AI.');
   }
