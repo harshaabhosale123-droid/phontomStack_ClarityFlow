@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { createClient, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js';
+import { getSupabaseServerConfig } from './auth.ts';
 import type {
   ClientRequestDispatch,
   FreelancerNotification,
@@ -8,146 +8,193 @@ import type {
   StructuredAnalysis,
 } from '../src/shared/types.ts';
 
-interface KnownFreelancerRecord {
-  uid: string;
-  email: string;
-  name: string;
-  lastSeenAt: string;
+export class MarketplaceUnavailableError extends Error {
+  statusCode = 503;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'MarketplaceUnavailableError';
+  }
 }
 
-interface DispatchStoreState {
-  requests: ClientRequestDispatch[];
-  notifications: FreelancerNotification[];
-  knownFreelancers: Record<string, KnownFreelancerRecord>;
+interface ClientRequestRow {
+  request_id: string;
+  client_uid: string;
+  client_name: string;
+  client_email: string;
+  company_name: string;
+  project_title: string;
+  raw_request: string;
+  clarified_summary: string;
+  target_category: string;
+  budget_hint: string;
+  timeline_hint: string;
+  confirmed_scope: string[];
+  deliverables: string[];
+  clarification_questions: SharedClarificationQuestion[];
+  client_answers: Record<string, string>;
+  structured_analysis: StructuredAnalysis;
+  status: 'open' | 'accepted' | 'cancelled';
+  accepted_by_uid: string | null;
+  accepted_by_name: string;
+  accepted_by_email: string;
+  accepted_at: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), '.clarityflow-data');
-const STORE_FILE = path.join(DATA_DIR, 'dispatch-store.json');
-
-const globalStore = globalThis as typeof globalThis & {
-  __clarityFlowDispatchStore?: DispatchStoreState;
-};
-
-function loadStoreFromDisk(): DispatchStoreState {
-  if (globalStore.__clarityFlowDispatchStore) {
-    return globalStore.__clarityFlowDispatchStore;
-  }
-
-  let initial: DispatchStoreState = {
-    requests: [],
-    notifications: [],
-    knownFreelancers: {},
-  };
-
-  try {
-    if (fs.existsSync(STORE_FILE)) {
-      const raw = fs.readFileSync(STORE_FILE, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<DispatchStoreState>;
-      initial = {
-        requests: Array.isArray(parsed.requests) ? parsed.requests : [],
-        notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-        knownFreelancers:
-          parsed.knownFreelancers && typeof parsed.knownFreelancers === 'object'
-            ? parsed.knownFreelancers
-            : {},
-      };
-    }
-  } catch {
-    // Start with clean store if file is unreadable
-  }
-
-  globalStore.__clarityFlowDispatchStore = initial;
-  return initial;
-}
-
-function persistStore(state: DispatchStoreState): void {
-  if (process.env.VITEST) return;
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(STORE_FILE, JSON.stringify(state, null, 2), 'utf8');
-  } catch {
-    // Ignore disk write issues on read-only serverless filesystems
-  }
+interface NotificationRow {
+  notification_id: string;
+  recipient_uid: string;
+  request_id: string;
+  project_title: string;
+  type: 'proposal_expired' | 'new_request';
+  title: string;
+  message: string;
+  accepted_by_name: string;
+  read: boolean;
+  created_at: string;
 }
 
 function makeId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(8).toString('hex')}`;
 }
 
-export function registerFreelancerPresence(user: {
-  uid: string;
-  email?: string;
-  name?: string;
-}): void {
-  if (!user.uid) return;
-  const state = loadStoreFromDisk();
-  const isNewFreelancer = !state.knownFreelancers[user.uid];
-  state.knownFreelancers[user.uid] = {
-    uid: user.uid,
-    email: (user.email || '').toLowerCase(),
-    name: user.name || user.email?.split('@')[0] || 'Freelancer',
-    lastSeenAt: new Date().toISOString(),
-  };
-
-  // Ensure any recently accepted requests that happened before this freelancer polled
-  // still produce a Proposal Expired notification if they didn't receive one yet.
-  if (isNewFreelancer) {
-    for (const req of state.requests) {
-      if (req.status === 'accepted' && req.acceptedByUid && req.acceptedByUid !== user.uid) {
-        const alreadyNotified = state.notifications.some(
-          (n) => n.recipientUid === user.uid && n.requestId === req.requestId && n.type === 'proposal_expired',
-        );
-        if (!alreadyNotified) {
-          state.notifications.unshift({
-            notificationId: makeId('ntf'),
-            recipientUid: user.uid,
-            requestId: req.requestId,
-            projectTitle: req.projectTitle,
-            type: 'proposal_expired',
-            title: `Proposal Expired: ${req.projectTitle}`,
-            message: `Proposal Expired — "${req.projectTitle}" was accepted by ${req.acceptedByName || 'another freelancer'}. This project brief is closed.`,
-            acceptedByName: req.acceptedByName,
-            read: false,
-            createdAt: req.acceptedAt || new Date().toISOString(),
-          });
-        }
-      }
-    }
+function createUserScopedClient(accessToken: string): SupabaseClient {
+  const { url, anonKey, apiKey } = getSupabaseServerConfig();
+  const keyToUse = anonKey || apiKey;
+  if (!url || !keyToUse || !accessToken) {
+    throw new MarketplaceUnavailableError(
+      'Marketplace Supabase persistence is not configured on this server.',
+    );
   }
 
-  persistStore(state);
+  return createClient(url, keyToUse, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+    global: {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  });
 }
 
-export function listClientRequestsForUser(user: {
+function createOptionalServiceRoleClient(): SupabaseClient | null {
+  const { url, serviceRoleKey } = getSupabaseServerConfig();
+  if (!url || !serviceRoleKey) {
+    return null;
+  }
+
+  return createClient(url, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
+function isSchemaMissingError(error: PostgrestError | null | undefined): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const message = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`;
+  return (
+    code === '42P01' ||
+    code === '42883' ||
+    code === 'PGRST202' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    /does not exist|could not find the (table|function)|schema cache/i.test(message)
+  );
+}
+
+function mapSupabaseFailure(error: PostgrestError, context: string): Error {
+  if (isSchemaMissingError(error)) {
+    return new MarketplaceUnavailableError(
+      'Client request marketplace database migration (002_client_requests_marketplace.sql) is not applied or reachable on Supabase.',
+    );
+  }
+  const err = new MarketplaceUnavailableError(`${context}: ${error.message}`);
+  return err;
+}
+
+function mapClientRequestRow(row: ClientRequestRow): ClientRequestDispatch {
+  return {
+    requestId: row.request_id,
+    clientUid: row.client_uid,
+    clientName: row.client_name,
+    clientEmail: row.client_email,
+    companyName: row.company_name || undefined,
+    projectTitle: row.project_title,
+    rawRequest: row.raw_request,
+    clarifiedSummary: row.clarified_summary,
+    targetCategory: row.target_category,
+    budgetHint: row.budget_hint,
+    timelineHint: row.timeline_hint,
+    confirmedScope: Array.isArray(row.confirmed_scope) ? row.confirmed_scope : [],
+    deliverables: Array.isArray(row.deliverables) ? row.deliverables : [],
+    clarificationQuestions: Array.isArray(row.clarification_questions)
+      ? row.clarification_questions
+      : [],
+    clientAnswers:
+      row.client_answers && typeof row.client_answers === 'object' ? row.client_answers : {},
+    structuredAnalysis: row.structured_analysis,
+    status: row.status,
+    acceptedByUid: row.accepted_by_uid || undefined,
+    acceptedByName: row.accepted_by_name || undefined,
+    acceptedByEmail: row.accepted_by_email || undefined,
+    acceptedAt: row.accepted_at || undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapNotificationRow(row: NotificationRow): FreelancerNotification {
+  return {
+    notificationId: row.notification_id,
+    recipientUid: row.recipient_uid,
+    requestId: row.request_id,
+    projectTitle: row.project_title,
+    type: row.type,
+    title: row.title,
+    message: row.message,
+    acceptedByName: row.accepted_by_name || undefined,
+    read: Boolean(row.read),
+    createdAt: row.created_at,
+  };
+}
+
+export async function listClientRequestsForUser(user: {
   uid: string;
   email?: string;
   name?: string;
   role?: 'client' | 'freelancer';
-}): ClientRequestDispatch[] {
-  const state = loadStoreFromDisk();
-  if (user.role !== 'client') {
-    registerFreelancerPresence(user);
-  }
-
-  const normalizedEmail = (user.email || '').trim().toLowerCase();
-  const sorted = [...state.requests].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  );
+  accessToken: string;
+}): Promise<ClientRequestDispatch[]> {
+  const client = createUserScopedClient(user.accessToken);
+  let query = client
+    .from('client_requests')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200);
 
   if (user.role === 'client') {
-    return sorted.filter(
-      (req) =>
-        req.clientUid === user.uid ||
-        (normalizedEmail && req.clientEmail.toLowerCase() === normalizedEmail),
-    );
+    query = query.eq('client_uid', user.uid);
   }
 
-  return sorted;
+  const { data, error } = await query;
+  if (error) {
+    throw mapSupabaseFailure(error, 'Unable to load client requests from Supabase');
+  }
+
+  return ((data || []) as ClientRequestRow[]).map(mapClientRequestRow);
 }
 
-export function createClientRequestDispatch(input: {
+export async function createClientRequestDispatch(input: {
   clientUid: string;
   clientName: string;
   clientEmail: string;
@@ -163,59 +210,80 @@ export function createClientRequestDispatch(input: {
   clarificationQuestions: SharedClarificationQuestion[];
   clientAnswers: Record<string, string>;
   structuredAnalysis: StructuredAnalysis;
-}): ClientRequestDispatch {
-  const state = loadStoreFromDisk();
-  const now = new Date().toISOString();
+  accessToken: string;
+}): Promise<ClientRequestDispatch> {
+  const client = createUserScopedClient(input.accessToken);
+  const requestId = makeId('creq');
 
-  const record: ClientRequestDispatch = {
-    requestId: makeId('creq'),
-    clientUid: input.clientUid,
-    clientName: input.clientName,
-    clientEmail: input.clientEmail.toLowerCase(),
-    companyName: input.companyName || '',
-    projectTitle: input.projectTitle,
-    rawRequest: input.rawRequest,
-    clarifiedSummary: input.clarifiedSummary,
-    targetCategory: input.targetCategory || 'General Project',
-    budgetHint: input.budgetHint || 'To be quoted',
-    timelineHint: input.timelineHint || 'To be confirmed',
-    confirmedScope: input.confirmedScope,
+  const insertPayload = {
+    request_id: requestId,
+    client_uid: input.clientUid,
+    client_name: input.clientName.slice(0, 120),
+    client_email: input.clientEmail.trim().toLowerCase().slice(0, 200),
+    company_name: (input.companyName || '').slice(0, 120),
+    project_title: input.projectTitle.slice(0, 160),
+    raw_request: input.rawRequest,
+    clarified_summary: input.clarifiedSummary,
+    target_category: (input.targetCategory || 'General Project').slice(0, 120),
+    budget_hint: (input.budgetHint || 'To be quoted').slice(0, 120),
+    timeline_hint: (input.timelineHint || 'To be confirmed').slice(0, 120),
+    confirmed_scope: input.confirmedScope,
     deliverables: input.deliverables,
-    clarificationQuestions: input.clarificationQuestions,
-    clientAnswers: input.clientAnswers,
-    structuredAnalysis: input.structuredAnalysis,
+    clarification_questions: input.clarificationQuestions,
+    client_answers: input.clientAnswers,
+    structured_analysis: input.structuredAnalysis,
     status: 'open',
-    createdAt: now,
-    updatedAt: now,
   };
 
-  state.requests.unshift(record);
-  if (state.requests.length > 200) {
-    state.requests = state.requests.slice(0, 200);
+  const { data, error } = await client
+    .from('client_requests')
+    .insert(insertPayload)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    if (error) {
+      throw mapSupabaseFailure(error, 'Unable to store client request in Supabase');
+    }
+    throw new MarketplaceUnavailableError('Unable to store client request in Supabase.');
   }
 
-  // Notify all known freelancers (except if same UID happens to be only sender, still allow multi-freelancer notify)
-  for (const freelancer of Object.values(state.knownFreelancers)) {
-    if (freelancer.uid !== input.clientUid) {
-      state.notifications.unshift({
-        notificationId: makeId('ntf'),
-        recipientUid: freelancer.uid,
-        requestId: record.requestId,
-        projectTitle: record.projectTitle,
-        type: 'new_request',
-        title: `New AI-Clarified Request: ${record.projectTitle}`,
-        message: `${record.clientName} submitted a clarified project brief (${record.targetCategory}). Review the structured scope and accept before another freelancer claims it.`,
-        read: false,
-        createdAt: now,
-      });
+  const record = mapClientRequestRow(data as ClientRequestRow);
+
+  // Best-effort fan-out notifications only when server holds a verified service role key
+  const serviceClient = createOptionalServiceRoleClient();
+  if (serviceClient) {
+    try {
+      const { data: freelancers } = await serviceClient
+        .from('users')
+        .select('uid, portal_role')
+        .neq('uid', input.clientUid);
+
+      const recipients = (freelancers || []).filter(
+        (u: { uid: string; portal_role?: string | null }) =>
+          !u.portal_role || u.portal_role === 'freelancer',
+      );
+
+      if (recipients.length > 0) {
+        await serviceClient.from('freelancer_notifications').insert(
+          recipients.map((u: { uid: string }) => ({
+            notification_id: makeId('ntf'),
+            recipient_uid: u.uid,
+            request_id: record.requestId,
+            project_title: record.projectTitle,
+            type: 'new_request',
+            title: `New AI-Clarified Request: ${record.projectTitle}`,
+            message: `${record.clientName} submitted a clarified project brief (${record.targetCategory}). Review the structured scope and accept before another freelancer claims it.`,
+            accepted_by_name: '',
+            read: false,
+          })),
+        );
+      }
+    } catch {
+      // Non-fatal: request row itself is already persisted in Supabase
     }
   }
 
-  if (state.notifications.length > 1000) {
-    state.notifications = state.notifications.slice(0, 1000);
-  }
-
-  persistStore(state);
   return record;
 }
 
@@ -223,146 +291,142 @@ export type AcceptRequestOutcome =
   | { ok: true; request: ClientRequestDispatch; notifiedCount: number }
   | { ok: false; code: 404 | 409; message: string; request?: ClientRequestDispatch };
 
-export function acceptClientRequestAtomically(input: {
+export async function acceptClientRequestAtomically(input: {
   requestId: string;
   freelancerUid: string;
   freelancerName: string;
   freelancerEmail: string;
-}): AcceptRequestOutcome {
-  const state = loadStoreFromDisk();
-  registerFreelancerPresence({
-    uid: input.freelancerUid,
-    email: input.freelancerEmail,
-    name: input.freelancerName,
+  accessToken: string;
+}): Promise<AcceptRequestOutcome> {
+  const client = createUserScopedClient(input.accessToken);
+  const { data, error } = await client.rpc('accept_client_request', {
+    p_request_id: input.requestId,
+    p_freelancer_name: input.freelancerName,
+    p_freelancer_email: input.freelancerEmail,
   });
 
-  const idx = state.requests.findIndex((r) => r.requestId === input.requestId);
-  if (idx === -1) {
-    return {
-      ok: false,
-      code: 404,
-      message: 'Client project request not found.',
-    };
+  if (error) {
+    if (isSchemaMissingError(error)) {
+      throw new MarketplaceUnavailableError(
+        'Client request marketplace database migration (002_client_requests_marketplace.sql) is not applied or reachable on Supabase.',
+      );
+    }
+
+    const msg = error.message || '';
+    if (/Client request not found/i.test(msg)) {
+      return {
+        ok: false,
+        code: 404,
+        message: 'Client project request not found.',
+      };
+    }
+
+    if (/Proposal Expired|already been accepted/i.test(msg)) {
+      const { data: currentRow } = await client
+        .from('client_requests')
+        .select('*')
+        .eq('request_id', input.requestId)
+        .maybeSingle();
+
+      return {
+        ok: false,
+        code: 409,
+        message: msg,
+        request: currentRow ? mapClientRequestRow(currentRow as ClientRequestRow) : undefined,
+      };
+    }
+
+    throw mapSupabaseFailure(error, 'Unable to accept client request in Supabase');
   }
 
-  const target = state.requests[idx];
-  if (target.status !== 'open') {
-    const claimedBy = target.acceptedByName || 'another freelancer';
-    return {
-      ok: false,
-      code: 409,
-      message: `Proposal Expired — "${target.projectTitle}" was already accepted by ${claimedBy}.`,
-      request: target,
-    };
+  const row = Array.isArray(data)
+    ? (data[0] as ClientRequestRow | undefined)
+    : (data as ClientRequestRow | null);
+
+  if (!row) {
+    throw new MarketplaceUnavailableError(
+      'Supabase accept_client_request returned an empty response.',
+    );
   }
 
-  const now = new Date().toISOString();
-  const updated: ClientRequestDispatch = {
-    ...target,
-    status: 'accepted',
-    acceptedByUid: input.freelancerUid,
-    acceptedByName: input.freelancerName,
-    acceptedByEmail: input.freelancerEmail.toLowerCase(),
-    acceptedAt: now,
-    updatedAt: now,
-  };
-
-  state.requests[idx] = updated;
-
-  // Notify EVERY other freelancer that the proposal has expired
   let notifiedCount = 0;
-  for (const freelancer of Object.values(state.knownFreelancers)) {
-    if (freelancer.uid !== input.freelancerUid) {
-      state.notifications.unshift({
-        notificationId: makeId('ntf'),
-        recipientUid: freelancer.uid,
-        requestId: updated.requestId,
-        projectTitle: updated.projectTitle,
-        type: 'proposal_expired',
-        title: `Proposal Expired: ${updated.projectTitle}`,
-        message: `Proposal Expired — "${updated.projectTitle}" was accepted by ${updated.acceptedByName}. This proposal is now closed for other freelancers.`,
-        acceptedByName: updated.acceptedByName,
-        read: false,
-        createdAt: now,
-      });
-      notifiedCount++;
+  const serviceClient = createOptionalServiceRoleClient();
+  if (serviceClient) {
+    try {
+      const { count } = await serviceClient
+        .from('freelancer_notifications')
+        .select('notification_id', { count: 'exact', head: true })
+        .eq('request_id', row.request_id)
+        .eq('type', 'proposal_expired');
+      notifiedCount = count ?? 0;
+    } catch {
+      notifiedCount = 0;
     }
   }
 
-  if (state.notifications.length > 1000) {
-    state.notifications = state.notifications.slice(0, 1000);
-  }
-
-  persistStore(state);
-  return { ok: true, request: updated, notifiedCount };
+  return {
+    ok: true,
+    request: mapClientRequestRow(row),
+    notifiedCount,
+  };
 }
 
-export function listFreelancerNotifications(user: {
+export async function listFreelancerNotifications(user: {
   uid: string;
   email?: string;
   name?: string;
-}): FreelancerNotification[] {
-  const state = loadStoreFromDisk();
-  registerFreelancerPresence(user);
+  accessToken: string;
+}): Promise<FreelancerNotification[]> {
+  const client = createUserScopedClient(user.accessToken);
+  const { data, error } = await client
+    .from('freelancer_notifications')
+    .select('*')
+    .eq('recipient_uid', user.uid)
+    .order('created_at', { ascending: false })
+    .limit(100);
 
-  // Backfill any accepted request notifications for this freelancer if they haven't seen them yet
-  for (const req of state.requests) {
-    if (req.status === 'accepted' && req.acceptedByUid && req.acceptedByUid !== user.uid) {
-      const exists = state.notifications.some(
-        (n) => n.recipientUid === user.uid && n.requestId === req.requestId && n.type === 'proposal_expired',
-      );
-      if (!exists) {
-        state.notifications.unshift({
-          notificationId: makeId('ntf'),
-          recipientUid: user.uid,
-          requestId: req.requestId,
-          projectTitle: req.projectTitle,
-          type: 'proposal_expired',
-          title: `Proposal Expired: ${req.projectTitle}`,
-          message: `Proposal Expired — "${req.projectTitle}" was accepted by ${req.acceptedByName || 'another freelancer'}. This project brief is now closed.`,
-          acceptedByName: req.acceptedByName,
-          read: false,
-          createdAt: req.acceptedAt || new Date().toISOString(),
-        });
-      }
-    }
+  if (error) {
+    throw mapSupabaseFailure(error, 'Unable to load notifications from Supabase');
   }
 
-  persistStore(state);
-
-  return state.notifications
-    .filter((n) => n.recipientUid === user.uid)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  return ((data || []) as NotificationRow[]).map(mapNotificationRow);
 }
 
-export function markFreelancerNotificationRead(uid: string, notificationId: string): boolean {
-  const state = loadStoreFromDisk();
-  const item = state.notifications.find(
-    (n) => n.notificationId === notificationId && n.recipientUid === uid,
-  );
-  if (!item) return false;
-  item.read = true;
-  persistStore(state);
-  return true;
-}
+export async function markFreelancerNotificationRead(
+  uid: string,
+  notificationId: string,
+  accessToken: string,
+): Promise<boolean> {
+  const client = createUserScopedClient(accessToken);
+  const { data, error } = await client
+    .from('freelancer_notifications')
+    .update({ read: true })
+    .eq('notification_id', notificationId)
+    .eq('recipient_uid', uid)
+    .select('notification_id');
 
-export function markAllFreelancerNotificationsRead(uid: string): number {
-  const state = loadStoreFromDisk();
-  let count = 0;
-  for (const n of state.notifications) {
-    if (n.recipientUid === uid && !n.read) {
-      n.read = true;
-      count++;
-    }
+  if (error) {
+    throw mapSupabaseFailure(error, 'Unable to update notification in Supabase');
   }
-  if (count > 0) persistStore(state);
-  return count;
+
+  return Array.isArray(data) && data.length > 0;
 }
 
-export function resetDispatchStoreForTests(): void {
-  globalStore.__clarityFlowDispatchStore = {
-    requests: [],
-    notifications: [],
-    knownFreelancers: {},
-  };
+export async function markAllFreelancerNotificationsRead(
+  uid: string,
+  accessToken: string,
+): Promise<number> {
+  const client = createUserScopedClient(accessToken);
+  const { data, error } = await client
+    .from('freelancer_notifications')
+    .update({ read: true })
+    .eq('recipient_uid', uid)
+    .eq('read', false)
+    .select('notification_id');
+
+  if (error) {
+    throw mapSupabaseFailure(error, 'Unable to mark notifications read in Supabase');
+  }
+
+  return Array.isArray(data) ? data.length : 0;
 }

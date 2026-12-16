@@ -374,17 +374,25 @@ export async function fetchFreelancerNotifications(): Promise<FreelancerNotifica
 
 export async function markNotificationAsRead(notificationId: string): Promise<void> {
   const headers = await getAuthHeaders();
-  await fetch(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+  const res = await fetch(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
     method: 'POST',
     headers,
   });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'Unable to mark notification as read.');
+  }
 }
 
 export async function markAllNotificationsAsRead(): Promise<void> {
   const headers = await getAuthHeaders();
-  await fetch('/api/notifications/read-all', {
+  const res = await fetch('/api/notifications/read-all', {
     method: 'POST',
     headers,
   });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'Unable to mark all notifications as read.');
+  }
 }
 

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Loader2, Mail, Send } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Loader2, Mail, Send } from 'lucide-react';
 import { ScrollReveal } from './ScrollAnimations';
 
 export function ContactAndNewsletterSection() {
@@ -14,6 +14,30 @@ export function ContactAndNewsletterSection() {
   const [newsletterSending, setNewsletterSending] = useState(false);
   const [newsletterNotice, setNewsletterNotice] = useState<string | null>(null);
   const [newsletterError, setNewsletterError] = useState<string | null>(null);
+
+  const [contactEnabled, setContactEnabled] = useState<boolean | null>(null);
+  const [newsletterEnabled, setNewsletterEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public/contact/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { contactEnabled?: boolean; newsletterEnabled?: boolean } | null) => {
+        if (!active || !data) return;
+        if (typeof data.contactEnabled === 'boolean') {
+          setContactEnabled(data.contactEnabled);
+        }
+        if (typeof data.newsletterEnabled === 'boolean') {
+          setNewsletterEnabled(data.newsletterEnabled);
+        }
+      })
+      .catch(() => {
+        // Keep submit handlers live; server returns 503 if unconfigured
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,7 +59,7 @@ export function ContactAndNewsletterSection() {
       if (!res.ok) {
         throw new Error(data.error || 'Unable to submit message.');
       }
-      setContactNotice(data.message || 'Thank you. Your inquiry has been received.');
+      setContactNotice(data.message || 'Thank you. Your inquiry has been delivered.');
       setContactName('');
       setContactEmail('');
       setContactMessage('');
@@ -83,6 +107,16 @@ export function ContactAndNewsletterSection() {
               note below.
             </p>
           </div>
+
+          {contactEnabled === false && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-xs text-amber-200 flex items-center gap-2 backdrop-blur-md">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+              <span>
+                Public contact form delivery is currently unavailable because server email relay
+                configuration is not enabled on this deployment.
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -148,11 +182,11 @@ export function ContactAndNewsletterSection() {
 
           <button
             type="submit"
-            disabled={contactSending}
-            className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-60"
+            disabled={contactSending || contactEnabled === false}
+            className="cf-cyan-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {contactSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            <span>Send Inquiry</span>
+            <span>{contactEnabled === false ? 'Contact Relay Unavailable' : 'Send Inquiry'}</span>
           </button>
         </form>
         </ScrollReveal>
@@ -169,6 +203,13 @@ export function ContactAndNewsletterSection() {
               and billing tier availability.
             </p>
           </div>
+
+          {newsletterEnabled === false && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2 text-xs text-amber-200 flex items-center gap-2 backdrop-blur-md">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+              <span>Newsletter subscriptions are unavailable on this deployment.</span>
+            </div>
+          )}
 
           <form onSubmit={handleNewsletterSubmit} className="space-y-3">
             <label htmlFor="cf-newsletter-email" className="block text-xs text-[#AAB9CC]">
@@ -198,10 +239,14 @@ export function ContactAndNewsletterSection() {
 
             <button
               type="submit"
-              disabled={newsletterSending}
-              className="cf-glass-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-[#42DDF2] cursor-pointer disabled:opacity-60"
+              disabled={newsletterSending || newsletterEnabled === false}
+              className="cf-glass-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-[#42DDF2] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {newsletterSending ? 'Subscribing...' : 'Subscribe to Updates'}
+              {newsletterSending
+                ? 'Subscribing...'
+                : newsletterEnabled === false
+                  ? 'Subscriptions Unavailable'
+                  : 'Subscribe to Updates'}
             </button>
           </form>
           </div>

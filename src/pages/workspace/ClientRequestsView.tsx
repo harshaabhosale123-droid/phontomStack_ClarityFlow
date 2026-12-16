@@ -40,6 +40,7 @@ interface ClientRequestsViewProps {
   freelancerName: string;
   requests: ClientRequestDispatch[];
   notifications: FreelancerNotification[];
+  marketplaceError?: string | null;
   onRefreshAll: () => Promise<void>;
   onRefreshFeedOnly: () => Promise<void>;
   onOpenProject: (projectId: string) => void;
@@ -51,6 +52,7 @@ export function ClientRequestsView({
   freelancerName,
   requests,
   notifications,
+  marketplaceError,
   onRefreshAll,
   onRefreshFeedOnly,
   onOpenProject,
@@ -120,8 +122,10 @@ export function ClientRequestsView({
     try {
       await markNotificationAsRead(notificationId);
       await onRefreshFeedOnly();
-    } catch {
-      // Non-blocking
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to mark notification as read.',
+      );
     }
   };
 
@@ -129,8 +133,10 @@ export function ClientRequestsView({
     try {
       await markAllNotificationsAsRead();
       await onRefreshFeedOnly();
-    } catch {
-      // Non-blocking
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to mark notifications as read.',
+      );
     }
   };
 
@@ -293,10 +299,10 @@ export function ClientRequestsView({
       )}
 
       {/* Alerts */}
-      {errorMessage && (
+      {(marketplaceError || errorMessage) && (
         <div className="rounded-xl bg-rose-500/12 border border-rose-400/35 px-4 py-3 text-xs text-rose-200 flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" />
-          <span>{errorMessage}</span>
+          <span>{errorMessage || marketplaceError}</span>
         </div>
       )}
 

@@ -182,7 +182,7 @@ export function ProjectBriefsView({
     setDraftAnalysis(nextAnalysis);
     setResolvedIds(nextResolvedIds);
     await onRefresh();
-    setMessage('Confirmed clarification answer saved to Supabase.');
+    setMessage('Brief progress saved to Supabase.');
   };
 
   const handleApproveScopeBaseline = async () => {

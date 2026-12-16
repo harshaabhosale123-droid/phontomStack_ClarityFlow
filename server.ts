@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -13,6 +13,7 @@ import {
   evaluateScopeGuard,
   evaluateVoiceFollowUpWithGemini,
   getConfiguredModel,
+  isCustomModelConfigured,
   runClarityCoordinationChat,
 } from './server/geminiService.ts';
 import {
@@ -80,6 +81,7 @@ export async function createApp(httpServer?: http.Server) {
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       supabaseConfigured: supabaseUrlConfigured && supabaseKeyConfigured,
       model: getConfiguredModel(),
+      modelSource: isCustomModelConfigured() ? 'env' : 'default',
     });
   });
 
@@ -91,7 +93,31 @@ export async function createApp(httpServer?: http.Server) {
     message: { error: 'Too many submissions. Please wait a few minutes and try again.' },
   });
 
-  app.post('/api/public/contact', publicFormLimiter, (req, res) => {
+  function getPublicContactConfig() {
+    const resendApiKey = process.env.RESEND_API_KEY?.trim() || '';
+    const mailFrom = process.env.MAIL_FROM?.trim() || '';
+    const contactInboxEmail = process.env.CONTACT_INBOX_EMAIL?.trim() || '';
+    const resendAudienceId = process.env.RESEND_AUDIENCE_ID?.trim() || '';
+    return {
+      resendApiKey,
+      mailFrom,
+      contactInboxEmail,
+      resendAudienceId,
+      contactEnabled: Boolean(resendApiKey && mailFrom && contactInboxEmail),
+      newsletterEnabled: Boolean(resendApiKey && resendAudienceId),
+    };
+  }
+
+  app.get('/api/public/contact/status', (_req, res) => {
+    const cfg = getPublicContactConfig();
+    res.json({
+      ok: true,
+      contactEnabled: cfg.contactEnabled,
+      newsletterEnabled: cfg.newsletterEnabled,
+    });
+  });
+
+  app.post('/api/public/contact', publicFormLimiter, async (req, res) => {
     const body = req.body as { name?: unknown; email?: unknown; message?: unknown };
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     const email = typeof body?.email === 'string' ? body.email.trim() : '';
@@ -110,14 +136,53 @@ export async function createApp(httpServer?: http.Server) {
       return;
     }
 
-    res.status(201).json({
-      ok: true,
-      message: 'Inquiry received. Dispatched to ClarityFlow primary inbox (harshaabhosale123@gmail.com).',
-      recipient: 'harshaabhosale123@gmail.com',
-    });
+    const cfg = getPublicContactConfig();
+    if (!cfg.contactEnabled) {
+      res.status(503).json({
+        ok: false,
+        error:
+          'Public contact form delivery is currently unavailable because server email delivery is not configured.',
+      });
+      return;
+    }
+
+    try {
+      const emailRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: cfg.mailFrom,
+          to: [cfg.contactInboxEmail],
+          reply_to: email,
+          subject: `ClarityFlow Inquiry from ${name}`,
+          text: `Name: ${name}\nEmail: ${email}\n\n${message}`,
+        }),
+      });
+
+      if (!emailRes.ok) {
+        res.status(502).json({
+          ok: false,
+          error: 'Email delivery provider rejected the contact inquiry. Please try again later.',
+        });
+        return;
+      }
+
+      res.status(201).json({
+        ok: true,
+        message: 'Your inquiry has been delivered to the ClarityFlow team.',
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        error: 'Unable to reach the email delivery service right now. Please try again later.',
+      });
+    }
   });
 
-  app.post('/api/public/newsletter', publicFormLimiter, (req, res) => {
+  app.post('/api/public/newsletter', publicFormLimiter, async (req, res) => {
     const body = req.body as { email?: unknown };
     const email = typeof body?.email === 'string' ? body.email.trim() : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) {
@@ -125,10 +190,50 @@ export async function createApp(httpServer?: http.Server) {
       return;
     }
 
-    res.status(201).json({
-      ok: true,
-      message: 'Subscribed to ClarityFlow engineering & product updates.',
-    });
+    const cfg = getPublicContactConfig();
+    if (!cfg.newsletterEnabled) {
+      res.status(503).json({
+        ok: false,
+        error:
+          'Newsletter subscriptions are currently unavailable because audience storage is not configured on this server.',
+      });
+      return;
+    }
+
+    try {
+      const audienceRes = await fetch(
+        `https://api.resend.com/audiences/${encodeURIComponent(cfg.resendAudienceId)}/contacts`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfg.resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            email,
+            unsubscribed: false,
+          }),
+        },
+      );
+
+      if (!audienceRes.ok) {
+        res.status(502).json({
+          ok: false,
+          error: 'Unable to save subscription with the email provider right now.',
+        });
+        return;
+      }
+
+      res.status(201).json({
+        ok: true,
+        message: 'Subscribed to ClarityFlow engineering & product updates.',
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        error: 'Unable to reach the subscription provider right now. Please try again later.',
+      });
+    }
   });
 
   const isSupabaseServiceRoleConfigured = Boolean(
@@ -505,53 +610,92 @@ export async function createApp(httpServer?: http.Server) {
     },
   );
 
-  app.get('/api/requests', requireSupabaseAuth, (req: AuthenticatedRequest, res) => {
-    const authUser = req.authUser!;
-    const role = req.query.role === 'client' ? 'client' : 'freelancer';
-    const requests = listClientRequestsForUser({
-      uid: authUser.uid,
-      email: authUser.email,
-      name: authUser.name,
-      role,
-    });
-    res.json({ requests });
+  const marketplaceLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many marketplace requests. Please wait a moment and try again.' },
   });
 
-  app.post('/api/requests', requireSupabaseAuth, (req: AuthenticatedRequest, res) => {
-    const parsed = PublishClientRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid client request broadcast payload.',
-      });
-      return;
-    }
+  app.get(
+    '/api/requests',
+    marketplaceLimiter,
+    requireSupabaseAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const authUser = req.authUser!;
+      const role = req.query.role === 'client' ? 'client' : 'freelancer';
+      try {
+        const requests = await listClientRequestsForUser({
+          uid: authUser.uid,
+          email: authUser.email,
+          name: authUser.name,
+          role,
+          accessToken: req.accessToken || '',
+        });
+        res.json({ requests });
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode || 503;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to load client request marketplace right now.';
+        res.status(status).json({ error: message });
+      }
+    },
+  );
 
-    const authUser = req.authUser!;
-    const requestRecord = createClientRequestDispatch({
-      clientUid: authUser.uid,
-      clientName: parsed.data.clientName,
-      clientEmail: parsed.data.clientEmail,
-      companyName: parsed.data.companyName,
-      projectTitle: parsed.data.projectTitle,
-      rawRequest: parsed.data.rawRequest,
-      clarifiedSummary: parsed.data.clarifiedSummary,
-      targetCategory: parsed.data.targetCategory,
-      budgetHint: parsed.data.budgetHint,
-      timelineHint: parsed.data.timelineHint,
-      confirmedScope: parsed.data.confirmedScope,
-      deliverables: parsed.data.deliverables,
-      clarificationQuestions: parsed.data.clarificationQuestions,
-      clientAnswers: parsed.data.clientAnswers,
-      structuredAnalysis: parsed.data.structuredAnalysis as unknown as StructuredAnalysis,
-    });
+  app.post(
+    '/api/requests',
+    marketplaceLimiter,
+    requireSupabaseAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = PublishClientRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid client request broadcast payload.',
+        });
+        return;
+      }
 
-    res.status(201).json({ request: requestRecord });
-  });
+      const authUser = req.authUser!;
+      try {
+        const requestRecord = await createClientRequestDispatch({
+          clientUid: authUser.uid,
+          clientName: parsed.data.clientName,
+          clientEmail: parsed.data.clientEmail,
+          companyName: parsed.data.companyName,
+          projectTitle: parsed.data.projectTitle,
+          rawRequest: parsed.data.rawRequest,
+          clarifiedSummary: parsed.data.clarifiedSummary,
+          targetCategory: parsed.data.targetCategory,
+          budgetHint: parsed.data.budgetHint,
+          timelineHint: parsed.data.timelineHint,
+          confirmedScope: parsed.data.confirmedScope,
+          deliverables: parsed.data.deliverables,
+          clarificationQuestions: parsed.data.clarificationQuestions,
+          clientAnswers: parsed.data.clientAnswers,
+          structuredAnalysis: parsed.data.structuredAnalysis as unknown as StructuredAnalysis,
+          accessToken: req.accessToken || '',
+        });
+
+        res.status(201).json({ request: requestRecord });
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode || 503;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to store client request in Supabase right now.';
+        res.status(status).json({ error: message });
+      }
+    },
+  );
 
   app.post(
     '/api/requests/:requestId/accept',
+    marketplaceLimiter,
     requireSupabaseAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const requestId = String(req.params.requestId || '').trim();
       if (!requestId) {
         res.status(400).json({ error: 'Request ID is required.' });
@@ -565,60 +709,117 @@ export async function createApp(httpServer?: http.Server) {
       const freelancerName =
         explicitName || authUser.name || authUser.email?.split('@')[0] || 'Freelancer';
 
-      const outcome = acceptClientRequestAtomically({
-        requestId,
-        freelancerUid: authUser.uid,
-        freelancerName,
-        freelancerEmail: authUser.email || '',
-      });
-
-      if (outcome.ok === false) {
-        res.status(outcome.code).json({
-          error: outcome.message,
-          request: outcome.request,
+      try {
+        const outcome = await acceptClientRequestAtomically({
+          requestId,
+          freelancerUid: authUser.uid,
+          freelancerName,
+          freelancerEmail: authUser.email || '',
+          accessToken: req.accessToken || '',
         });
-        return;
-      }
 
-      res.json({
-        ok: true,
-        request: outcome.request,
-        notifiedCount: outcome.notifiedCount,
-        message: `Project accepted! Proposal locked for you and ${outcome.notifiedCount} other freelancer(s) were notified that the proposal has expired.`,
-      });
+        if (outcome.ok === false) {
+          res.status(outcome.code).json({
+            error: outcome.message,
+            request: outcome.request,
+          });
+          return;
+        }
+
+        res.json({
+          ok: true,
+          request: outcome.request,
+          notifiedCount: outcome.notifiedCount,
+          message:
+            outcome.notifiedCount > 0
+              ? `Project accepted! Proposal locked for you and ${outcome.notifiedCount} other freelancer(s) were notified that the proposal has expired.`
+              : 'Project accepted! Proposal locked for you and competing freelancers will see this proposal marked expired.',
+        });
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode || 503;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to accept client request in Supabase right now.';
+        res.status(status).json({ error: message });
+      }
     },
   );
 
-  app.get('/api/notifications', requireSupabaseAuth, (req: AuthenticatedRequest, res) => {
-    const authUser = req.authUser!;
-    const notifications = listFreelancerNotifications({
-      uid: authUser.uid,
-      email: authUser.email,
-      name: authUser.name,
-    });
-    res.json({ notifications });
-  });
+  app.get(
+    '/api/notifications',
+    marketplaceLimiter,
+    requireSupabaseAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const authUser = req.authUser!;
+      try {
+        const notifications = await listFreelancerNotifications({
+          uid: authUser.uid,
+          email: authUser.email,
+          name: authUser.name,
+          accessToken: req.accessToken || '',
+        });
+        res.json({ notifications });
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode || 503;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to load marketplace notifications right now.';
+        res.status(status).json({ error: message });
+      }
+    },
+  );
 
   app.post(
     '/api/notifications/read-all',
+    marketplaceLimiter,
     requireSupabaseAuth,
-    (req: AuthenticatedRequest, res) => {
-      const count = markAllFreelancerNotificationsRead(req.authUser!.uid);
-      res.json({ ok: true, markedCount: count });
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const count = await markAllFreelancerNotificationsRead(
+          req.authUser!.uid,
+          req.accessToken || '',
+        );
+        res.json({ ok: true, markedCount: count });
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode || 503;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to update notifications right now.';
+        res.status(status).json({ error: message });
+      }
     },
   );
 
   app.post(
     '/api/notifications/:notificationId/read',
+    marketplaceLimiter,
     requireSupabaseAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const notificationId = String(req.params.notificationId || '').trim();
-      const updated = markFreelancerNotificationRead(req.authUser!.uid, notificationId);
-      if (!updated) {
-        res.status(404).json({ error: 'Notification not found.' });
+      if (!notificationId) {
+        res.status(400).json({ error: 'Notification ID is required.' });
         return;
       }
-      res.json({ ok: true });
+      try {
+        const updated = await markFreelancerNotificationRead(
+          req.authUser!.uid,
+          notificationId,
+          req.accessToken || '',
+        );
+        if (!updated) {
+          res.status(404).json({ error: 'Notification not found.' });
+          return;
+        }
+        res.json({ ok: true });
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode || 503;
+        const message =
+          err instanceof Error ? err.message : 'Unable to update notification right now.';
+        res.status(status).json({ error: message });
+      }
     },
   );
 

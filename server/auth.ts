@@ -10,25 +10,32 @@ export interface VerifiedAuthUser {
 
 export interface AuthenticatedRequest extends Request {
   authUser?: VerifiedAuthUser;
+  accessToken?: string;
 }
 
 const FALLBACK_SUPABASE_URL = 'https://hioouyxhmfydmlyvhnqx.supabase.co';
 const FALLBACK_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhpb291eXhobWZ5ZG1seXZobnF4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MDU1NzcsImV4cCI6MjExMjM4MTU3N30._OomR5sJ1lHzAjhPHTA8_KcBuPWHKe8U-nmPxOHnYas';
 
-function getSupabaseServerConfig(): { url: string; apiKey: string } {
+export function getSupabaseServerConfig(): {
+  url: string;
+  apiKey: string;
+  anonKey: string;
+  serviceRoleKey: string;
+} {
   const url = (
     process.env.SUPABASE_URL ||
     process.env.VITE_SUPABASE_URL ||
     FALLBACK_SUPABASE_URL
   ).trim();
-  const apiKey = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const anonKey = (
     process.env.SUPABASE_ANON_KEY ||
     process.env.VITE_SUPABASE_ANON_KEY ||
     FALLBACK_SUPABASE_ANON_KEY
   ).trim();
-  return { url, apiKey };
+  const apiKey = serviceRoleKey || anonKey;
+  return { url, apiKey, anonKey, serviceRoleKey };
 }
 
 export async function verifySupabaseAccessToken(token: string): Promise<VerifiedAuthUser> {
@@ -96,6 +103,7 @@ export async function requireSupabaseAuth(
       return;
     }
     req.authUser = user;
+    req.accessToken = token;
     next();
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Invalid authentication session.';

@@ -10,9 +10,15 @@ import {
   countResolvedQuestions,
   describeRequirementVerification,
 } from '../src/lib/briefWorkflow';
-import { buildProjectBriefPdfExportData } from '../src/lib/pdfExport';
+import { AuthProvider } from '../src/context/AuthContext';
+import {
+  buildProjectBriefPdfExportData,
+  formatProjectBriefAsText,
+} from '../src/lib/pdfExport';
+import { AuthPage } from '../src/pages/AuthPage';
 import { LandingPage } from '../src/pages/LandingPage';
 import { HowItWorksView } from '../src/pages/workspace/HowItWorksView';
+import { MailView } from '../src/pages/workspace/MailView';
 import { NewAnalysisView } from '../src/pages/workspace/NewAnalysisView';
 import { OverviewView } from '../src/pages/workspace/OverviewView';
 import { ProjectBriefsView } from '../src/pages/workspace/ProjectBriefsView';
@@ -588,6 +594,98 @@ describe('ClarityFlow frontend usability and workflow', () => {
     expect(step5Html).toContain('3. APPROVAL STATUS');
     expect(step5Html).toContain('Human Approval Required');
     expect(step5Html).toContain('Approve &amp; Lock Scope Version v1');
+    expect(step5Html).toContain('Copy Brief');
+    expect(step5Html).toContain('Export Brief PDF');
+    expect(step5Html).toContain('0 / 1 COMPLETED');
+    expect(step5Html).toContain('Mark deliverable Booking Web App complete');
+  });
+
+  it('Step 5 deliverables checklist reflects completion state, Copy Brief formats confirmed vs unclear requirements, MailView fixes Copy Email label, and AuthPage omits stale preview URLs', () => {
+    const analysis = makeSampleAnalysis();
+    analysis.requestedDeliverables[0] = {
+      ...analysis.requestedDeliverables[0],
+      completed: true,
+      completedAt: '2026-12-01T12:00:00Z',
+    };
+
+    const analysisRecord: AnalysisRecord = {
+      analysisId: 'anl_deliv',
+      ownerUid: 'usr_1',
+      projectId: 'prj_1',
+      originalClientRequest: analysis.sourceText || '',
+      structuredAnalysis: analysis,
+      internalNotes: 'Margin note — keep confidential.',
+      resolvedQuestionIds: [],
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+
+    const completedStep5Html = renderToStaticMarkup(
+      <BriefWorkflowSteps
+        currentStep={5}
+        project={sampleProject}
+        analysis={analysisRecord}
+        draftAnalysis={analysis}
+        onChangeDraftAnalysis={vi.fn()}
+        internalNotes={analysisRecord.internalNotes || ''}
+        onChangeInternalNotes={vi.fn()}
+        resolvedIds={[]}
+        onToggleResolvedId={vi.fn()}
+        selectedScopeReqIds={['REQ-1']}
+        onToggleScopeReqId={vi.fn()}
+        includeNotesInPdf={false}
+        onChangeIncludeNotesInPdf={vi.fn()}
+        scopeNotes=""
+        onChangeScopeNotes={vi.fn()}
+        activeScopeVersion={null}
+        nextScopeVersionNumber={1}
+        saving={false}
+        lockingScope={false}
+        onSaveChanges={vi.fn()}
+        onApproveScopeBaseline={vi.fn()}
+        onGoToStep={vi.fn()}
+      />,
+    );
+
+    expect(completedStep5Html).toContain('1 / 1 COMPLETED');
+    expect(completedStep5Html).toContain('COMPLETED');
+    expect(completedStep5Html).toContain('checked=""');
+
+    const briefText = formatProjectBriefAsText({
+      project: sampleProject,
+      analysis: analysisRecord,
+      approvedScopeVersion: null,
+      includeInternalNotes: false,
+    });
+    expect(briefText).toContain('## 2. Confirmed Requirements');
+    expect(briefText).toContain('## 3. Unclear & Conditional Requirements (Requires Clarification)');
+    expect(briefText).toContain('## 6. Requested Deliverables (1/1 completed)');
+    expect(briefText).toContain('- [x] [CONFIRMED] Booking Web App');
+    expect(briefText).not.toContain('Margin note — keep confidential.');
+
+    const mailHtml = renderToStaticMarkup(
+      <MailView
+        ownerUid="usr_1"
+        profile={null}
+        projects={[sampleProject]}
+        analyses={[analysisRecord]}
+        scopeVersions={[]}
+        proposals={[]}
+        sharedBriefs={[]}
+        mailDispatches={[]}
+        onRefresh={vi.fn()}
+      />,
+    );
+    expect(mailHtml).toContain('Copy Email');
+    expect(mailHtml).not.toContain('Copy Copy');
+
+    const authHtml = renderToStaticMarkup(
+      <AuthProvider>
+        <AuthPage onBackToLanding={vi.fn()} />
+      </AuthProvider>,
+    );
+    expect(authHtml).not.toContain('run.app');
+    expect(authHtml).not.toContain('harshaabhosale123@gmail.com');
   });
 
   it('NewAnalysisView, ProjectBriefsView empty state, and HowItWorksView render clear guidance', () => {

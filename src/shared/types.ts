@@ -251,6 +251,8 @@ export interface DeliverableItem {
   semanticSupportStatus?: SemanticSupportStatus;
   semanticVerified?: boolean;
   status: DeliverableStatus;
+  completed?: boolean;
+  completedAt?: string | null;
 }
 
 export interface StructuredAnalysis {

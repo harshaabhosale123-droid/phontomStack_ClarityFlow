@@ -228,7 +228,10 @@ export function exportProjectBriefPdf(options: {
     pdf.addParagraph('No explicit deliverables listed.', true);
   } else {
     sa.requestedDeliverables.forEach((d) =>
-      pdf.addBullet(`[${d.status}] ${d.name}`, d.description),
+      pdf.addBullet(
+        `[${d.status}${d.completed ? ' · COMPLETED' : ''}] ${d.name}`,
+        d.description,
+      ),
     );
   }
 
@@ -260,6 +263,119 @@ export function exportProjectBriefPdf(options: {
   }
 
   pdf.doc.save(`${sanitizeFileName(project.projectName)}-brief.pdf`);
+}
+
+export function formatProjectBriefAsText(options: {
+  project: ProjectRecord;
+  analysis: AnalysisRecord;
+  approvedScopeVersion?: ScopeVersionRecord | null;
+  includeInternalNotes: boolean;
+}): string {
+  const { project, analysis, approvedScopeVersion, includeInternalNotes } = options;
+  const sa = analysis.structuredAnalysis;
+  const exportData = buildProjectBriefPdfExportData({ analysis });
+
+  const confirmed = sa.requirements.filter((r) => r.classification === 'CONFIRMED');
+  const unclear = sa.requirements.filter((r) => r.classification === 'UNCLEAR');
+  const missing = sa.requirements.filter((r) => r.classification === 'MISSING');
+  const totalDeliverables = sa.requestedDeliverables.length;
+  const completedDeliverables = sa.requestedDeliverables.filter((d) => Boolean(d.completed)).length;
+
+  const lines: string[] = [
+    `# Project Brief: ${project.projectName}`,
+    `Client: ${project.clientName}${project.clientEmail ? ` (${project.clientEmail})` : ''}`,
+    '',
+    '## 1. Project Overview',
+    sa.projectOverview.summary || 'No overview summary provided.',
+  ];
+
+  if (sa.projectOverview.supportingEvidence) {
+    lines.push(
+      `Evidence (${sa.projectOverview.evidenceVerified ? 'Exact Quote' : 'Unverified'}): "${sa.projectOverview.supportingEvidence}"`,
+    );
+  }
+
+  lines.push('', '## 2. Confirmed Requirements');
+  if (confirmed.length === 0) {
+    lines.push('- No requirements are confirmed yet.');
+  } else {
+    confirmed.forEach((r) => {
+      const evidencePart = r.evidenceQuotation
+        ? ` (Evidence [${r.evidenceVerified ? 'Exact Match' : 'Unverified'}]: "${r.evidenceQuotation}")`
+        : '';
+      lines.push(`- [${r.id}] ${r.description}${evidencePart}`);
+    });
+  }
+
+  lines.push('', '## 3. Unclear & Conditional Requirements (Requires Clarification)');
+  if (unclear.length === 0) {
+    lines.push('- No unclear or conditional requirements flagged.');
+  } else {
+    unclear.forEach((r) => {
+      const condTag = r.isConditional ? ' [Conditional]' : '';
+      const quotePart = r.evidenceQuotation ? ` | Quote: "${r.evidenceQuotation}"` : '';
+      lines.push(`- [${r.id}] [UNCLEAR]${condTag} ${r.description} — ${r.explanation}${quotePart}`);
+    });
+  }
+
+  lines.push('', '## 4. Missing Information');
+  if (sa.missingInformation.length === 0 && missing.length === 0) {
+    lines.push('- No missing information categories identified.');
+  } else {
+    sa.missingInformation.forEach((m) =>
+      lines.push(`- ${m.category}: ${m.description} (${m.whyItMatters})`),
+    );
+    missing.forEach((r) => lines.push(`- [${r.id}] [MISSING] ${r.description} — ${r.explanation}`));
+  }
+
+  lines.push('', '## 5. Detected Contradictions');
+  if (exportData.contradictions.length === 0) {
+    lines.push('- No contradictions detected.');
+  } else {
+    exportData.contradictions.forEach((entry) => {
+      lines.push(`- ${entry.label}${entry.detail ? ` — ${entry.detail}` : ''}`);
+    });
+  }
+
+  lines.push(
+    '',
+    `## 6. Requested Deliverables (${completedDeliverables}/${totalDeliverables} completed)`,
+  );
+  if (sa.requestedDeliverables.length === 0) {
+    lines.push('- No explicit deliverables listed.');
+  } else {
+    sa.requestedDeliverables.forEach((d) => {
+      const check = d.completed ? '[x]' : '[ ]';
+      lines.push(`- ${check} [${d.status}] ${d.name}: ${d.description}`);
+    });
+  }
+
+  lines.push('', '## 7. Clarification Questions');
+  if (exportData.clarificationQuestions.length === 0) {
+    lines.push('- No open clarification questions.');
+  } else {
+    exportData.clarificationQuestions.forEach((entry) => {
+      lines.push(`- ${entry.label}${entry.detail ? ` — ${entry.detail}` : ''}`);
+    });
+  }
+
+  lines.push('', '## 8. Approved Scope Baseline');
+  if (!approvedScopeVersion) {
+    lines.push('- Not locked yet (human approval required).');
+  } else {
+    lines.push(
+      `Approved Scope Version v${approvedScopeVersion.versionNumber} (${approvedScopeVersion.approvalStatus}):`,
+    );
+    approvedScopeVersion.approvedScope.forEach((item) => {
+      lines.push(`- ${item.title}: ${item.description}`);
+    });
+  }
+
+  if (includeInternalNotes && analysis.internalNotes?.trim()) {
+    lines.push('', '## 9. Internal Freelancer Notes', analysis.internalNotes.trim());
+  }
+
+  return lines.join('\n');
 }
 
 export function exportProposalPdf(proposal: ProposalRecord, project?: ProjectRecord): void {

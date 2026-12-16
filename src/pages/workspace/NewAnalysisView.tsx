@@ -264,7 +264,7 @@ export function NewAnalysisView({
     setDraftAnalysis(nextAnalysis);
     setResolvedIds(nextResolvedIds);
     await onRefresh();
-    setStatusMessage('Confirmed clarification answer saved to Supabase.');
+    setStatusMessage('Brief progress saved to Supabase.');
   };
 
   const handleApproveScopeBaseline = async () => {

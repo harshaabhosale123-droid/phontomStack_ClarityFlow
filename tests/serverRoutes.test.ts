@@ -1,16 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Server } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../server.ts';
 import {
-  acceptClientRequestAtomically,
-  createClientRequestDispatch,
   listClientRequestsForUser,
-  listFreelancerNotifications,
-  markAllFreelancerNotificationsRead,
-  registerFreelancerPresence,
-  resetDispatchStoreForTests,
+  MarketplaceUnavailableError,
 } from '../server/requestDispatchStore.ts';
-import type { StructuredAnalysis } from '../src/shared/types.ts';
 
 describe('ClarityFlow Server Security & Endpoints', () => {
   let server: Server;
@@ -36,13 +32,15 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     }
   });
 
-  it('exposes /api/health without leaking GEMINI_API_KEY', async () => {
+  it('exposes /api/health with model metadata and without leaking GEMINI_API_KEY', async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.ok).toBe(true);
     expect(body.service).toBe('ClarityFlow API');
     expect(typeof body.geminiConfigured).toBe('boolean');
+    expect(typeof body.model).toBe('string');
+    expect(['env', 'default']).toContain(body.modelSource);
     expect(JSON.stringify(body)).not.toContain('AIza');
   });
 
@@ -137,7 +135,18 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     expect(sendRes.status).toBe(401);
   });
 
-  it('validates and accepts contact inquiries on /api/public/contact', async () => {
+  it('validates /api/public/contact input and fails honestly with 503 when relay is unconfigured', async () => {
+    const statusRes = await fetch(`${baseUrl}/api/public/contact/status`);
+    expect(statusRes.status).toBe(200);
+    const statusData = (await statusRes.json()) as {
+      ok: boolean;
+      contactEnabled: boolean;
+      newsletterEnabled: boolean;
+    };
+    expect(statusData.ok).toBe(true);
+    expect(typeof statusData.contactEnabled).toBe('boolean');
+    expect(typeof statusData.newsletterEnabled).toBe('boolean');
+
     const invalidRes = await fetch(`${baseUrl}/api/public/contact`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -145,7 +154,7 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     });
     expect(invalidRes.status).toBe(400);
 
-    const validRes = await fetch(`${baseUrl}/api/public/contact`, {
+    const unconfiguredRes = await fetch(`${baseUrl}/api/public/contact`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -154,12 +163,19 @@ describe('ClarityFlow Server Security & Endpoints', () => {
         message: 'Interested in agency workflow onboarding for our engineering team.',
       }),
     });
-    expect(validRes.status).toBe(201);
-    const data = (await validRes.json()) as { ok: boolean };
-    expect(data.ok).toBe(true);
+    if (!statusData.contactEnabled) {
+      expect(unconfiguredRes.status).toBe(503);
+      const data = (await unconfiguredRes.json()) as { ok: boolean; error: string };
+      expect(data.ok).toBe(false);
+      expect(data.error).toContain('unavailable');
+      expect(JSON.stringify(data)).not.toContain('harshaabhosale123@gmail.com');
+    }
   });
 
-  it('validates and accepts newsletter subscriptions on /api/public/newsletter', async () => {
+  it('validates /api/public/newsletter input and fails honestly with 503 when audience storage is unconfigured', async () => {
+    const statusRes = await fetch(`${baseUrl}/api/public/contact/status`);
+    const statusData = (await statusRes.json()) as { newsletterEnabled: boolean };
+
     const invalidRes = await fetch(`${baseUrl}/api/public/newsletter`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -167,14 +183,17 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     });
     expect(invalidRes.status).toBe(400);
 
-    const validRes = await fetch(`${baseUrl}/api/public/newsletter`, {
+    const unconfiguredRes = await fetch(`${baseUrl}/api/public/newsletter`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'updates@clarityflow.dev' }),
     });
-    expect(validRes.status).toBe(201);
-    const data = (await validRes.json()) as { ok: boolean };
-    expect(data.ok).toBe(true);
+    if (!statusData.newsletterEnabled) {
+      expect(unconfiguredRes.status).toBe(503);
+      const data = (await unconfiguredRes.json()) as { ok: boolean; error: string };
+      expect(data.ok).toBe(false);
+      expect(data.error).toContain('unavailable');
+    }
   });
 
   it('validates input and never leaks API keys on /api/public/clarity-chat', async () => {
@@ -227,7 +246,7 @@ describe('ClarityFlow Server Security & Endpoints', () => {
     expect(htmlContent).toContain('CLARITYFLOW_AUTH_SUCCESS');
   });
 
-  it('rejects unauthenticated access to client request dispatch & notification endpoints with 401', async () => {
+  it('rejects unauthenticated access to rate-limited marketplace & proposal endpoints with 401', async () => {
     const clarifyRes = await fetch(`${baseUrl}/api/ai/clarify-client-request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -239,6 +258,7 @@ describe('ClarityFlow Server Security & Endpoints', () => {
 
     const listReqRes = await fetch(`${baseUrl}/api/requests?role=freelancer`);
     expect(listReqRes.status).toBe(401);
+    expect(listReqRes.headers.get('ratelimit-limit')).toBe('60');
 
     const acceptRes = await fetch(`${baseUrl}/api/requests/creq_demo/accept`, {
       method: 'POST',
@@ -246,9 +266,11 @@ describe('ClarityFlow Server Security & Endpoints', () => {
       body: JSON.stringify({ freelancerName: 'Alex' }),
     });
     expect(acceptRes.status).toBe(401);
+    expect(acceptRes.headers.get('ratelimit-limit')).toBe('60');
 
     const notifRes = await fetch(`${baseUrl}/api/notifications`);
     expect(notifRes.status).toBe(401);
+    expect(notifRes.headers.get('ratelimit-limit')).toBe('60');
 
     const proposalRes = await fetch(`${baseUrl}/api/ai/draft-proposal`, {
       method: 'POST',
@@ -311,134 +333,36 @@ describe('ClarityFlow Server Security & Endpoints', () => {
   });
 });
 
-describe('Client Request -> AI Dispatch -> Freelancer Accept & Proposal Expired Store', () => {
-  const sampleAnalysis: StructuredAnalysis = {
-    projectOverview: {
-      summary: 'Client wants an AI-clarified SaaS booking and Stripe billing portal.',
-      supportingEvidence: 'Build a SaaS booking and Stripe billing portal',
-      evidenceVerified: true,
-    },
-    clientObjectives: [],
-    requirements: [],
-    missingInformation: [],
-    contradictions: [],
-    requestedDeliverables: [],
-    knownConstraints: [],
-    unresolvedDecisions: [],
-    clarificationQuestions: [],
-    inputBoundary: {
-      serializedAsJson: true,
-      systemInstructionsSeparated: true,
-      promptInjectionGuaranteedBlocked: false,
-    },
-    analyzedAt: new Date().toISOString(),
-  };
-
-  beforeEach(() => {
-    resetDispatchStoreForTests();
+describe('Supabase Marketplace Persistence & Production Domain Redirect Configuration', () => {
+  it('fails honestly with MarketplaceUnavailableError (503) instead of writing local JSON when caller JWT is missing', async () => {
+    await expect(
+      listClientRequestsForUser({
+        uid: 'usr_demo',
+        role: 'freelancer',
+        accessToken: '',
+      }),
+    ).rejects.toBeInstanceOf(MarketplaceUnavailableError);
   });
 
-  it('dispatches AI-clarified client requests to freelancers and notifies others Proposal Expired upon first acceptance', () => {
-    // Register two active freelancers on the dashboard
-    registerFreelancerPresence({ uid: 'free_a', email: 'alex@studio.dev', name: 'Alex' });
-    registerFreelancerPresence({ uid: 'free_b', email: 'maya@studio.dev', name: 'Maya' });
+  it('redirects www.clarityflow.cv permanently to https://clarityflow.cv/$1 in vercel.json without redirect loops', () => {
+    const vercelConfigPath = path.resolve(process.cwd(), 'vercel.json');
+    const raw = fs.readFileSync(vercelConfigPath, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      redirects?: Array<{
+        source?: string;
+        destination?: string;
+        permanent?: boolean;
+        has?: Array<{ type?: string; value?: string }>;
+      }>;
+    };
 
-    // Client publishes AI-clarified request
-    const created = createClientRequestDispatch({
-      clientUid: 'cli_1',
-      clientName: 'Jordan',
-      clientEmail: 'jordan@acme.com',
-      companyName: 'Acme Corp',
-      projectTitle: 'SaaS Booking & Billing Portal',
-      rawRequest: 'Build a SaaS booking and Stripe billing portal for studio teams.',
-      clarifiedSummary: 'Structured booking workflow with Stripe subscriptions and email reminders.',
-      targetCategory: 'Web SaaS Application',
-      budgetHint: '$4,000',
-      timelineHint: '4 weeks',
-      confirmedScope: ['Booking calendar', 'Stripe subscription billing'],
-      deliverables: ['Production React app', 'Stripe webhook backend'],
-      clarificationQuestions: [
-        { id: 'q1', questionText: 'Do you need multi-currency billing?', priority: 'HIGH' },
-      ],
-      clientAnswers: { q1: 'USD and EUR only' },
-      structuredAnalysis: sampleAnalysis,
-    });
-
-    // Both freelancers see the open request and new_request notification
-    const freelancerFeed = listClientRequestsForUser({
-      uid: 'free_a',
-      email: 'alex@studio.dev',
-      name: 'Alex',
-      role: 'freelancer',
-    });
-    expect(freelancerFeed).toHaveLength(1);
-    expect(freelancerFeed[0].status).toBe('open');
-
-    const mayaInitialNotifs = listFreelancerNotifications({
-      uid: 'free_b',
-      email: 'maya@studio.dev',
-      name: 'Maya',
-    });
-    expect(mayaInitialNotifs.some((n) => n.type === 'new_request')).toBe(true);
-
-    // Freelancer A accepts the request first
-    const acceptOutcome = acceptClientRequestAtomically({
-      requestId: created.requestId,
-      freelancerUid: 'free_a',
-      freelancerName: 'Alex',
-      freelancerEmail: 'alex@studio.dev',
-    });
-    expect(acceptOutcome.ok).toBe(true);
-    if (acceptOutcome.ok) {
-      expect(acceptOutcome.request.status).toBe('accepted');
-      expect(acceptOutcome.request.acceptedByUid).toBe('free_a');
-      expect(acceptOutcome.notifiedCount).toBe(1);
-    }
-
-    // Freelancer B tries to accept the same request -> rejected with 409 Proposal Expired
-    const duplicateOutcome = acceptClientRequestAtomically({
-      requestId: created.requestId,
-      freelancerUid: 'free_b',
-      freelancerName: 'Maya',
-      freelancerEmail: 'maya@studio.dev',
-    });
-    expect(duplicateOutcome.ok).toBe(false);
-    if (!duplicateOutcome.ok) {
-      expect(duplicateOutcome.code).toBe(409);
-      expect(duplicateOutcome.message).toContain('Proposal Expired');
-    }
-
-    // Freelancer B receives a Proposal Expired notification; Freelancer A does not
-    const mayaNotifs = listFreelancerNotifications({
-      uid: 'free_b',
-      email: 'maya@studio.dev',
-      name: 'Maya',
-    });
-    expect(
-      mayaNotifs.some(
-        (n) =>
-          n.type === 'proposal_expired' &&
-          n.requestId === created.requestId &&
-          n.message.includes('Proposal Expired'),
-      ),
-    ).toBe(true);
-
-    const alexNotifs = listFreelancerNotifications({
-      uid: 'free_a',
-      email: 'alex@studio.dev',
-      name: 'Alex',
-    });
-    expect(alexNotifs.some((n) => n.type === 'proposal_expired')).toBe(false);
-
-    // A newly active third freelancer who opens the dashboard afterward also gets Proposal Expired backfill
-    const lateNotifs = listFreelancerNotifications({
-      uid: 'free_c',
-      email: 'sam@studio.dev',
-      name: 'Sam',
-    });
-    expect(lateNotifs.some((n) => n.type === 'proposal_expired')).toBe(true);
-
-    const marked = markAllFreelancerNotificationsRead('free_b');
-    expect(marked).toBeGreaterThan(0);
+    const wwwRedirect = parsed.redirects?.find(
+      (r) =>
+        r.has?.some((h) => h.type === 'host' && h.value === 'www.clarityflow.cv') &&
+        r.destination === 'https://clarityflow.cv/$1',
+    );
+    expect(wwwRedirect).toBeDefined();
+    expect(wwwRedirect?.permanent).toBe(true);
+    expect(wwwRedirect?.source).toBe('/(.*)');
   });
 });

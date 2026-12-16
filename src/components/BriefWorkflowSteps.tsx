@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   ClipboardList,
+  Copy,
   Download,
   FileText,
   GitCompare,
@@ -27,7 +29,7 @@ import {
   isContradictionResolved,
   type BriefWorkflowStepId,
 } from '../lib/briefWorkflow';
-import { exportProjectBriefPdf } from '../lib/pdfExport';
+import { exportProjectBriefPdf, formatProjectBriefAsText } from '../lib/pdfExport';
 import type {
   AnalysisRecord,
   ClarificationQuestion,
@@ -133,6 +135,8 @@ export function BriefWorkflowSteps({
 }: BriefWorkflowStepsProps) {
   const [showSourceText, setShowSourceText] = useState(false);
   const [voiceInterviewOpen, setVoiceInterviewOpen] = useState(false);
+  const [copyBriefState, setCopyBriefState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [deliverableError, setDeliverableError] = useState<string | null>(null);
 
   const sourceText = draftAnalysis.sourceText || analysis.originalClientRequest;
   const totalReqs = draftAnalysis.requirements.length;
@@ -152,6 +156,10 @@ export function BriefWorkflowSteps({
   const resolvedContradictionsCount = countResolvedContradictions(draftAnalysis, resolvedIds);
   const questionCount = draftAnalysis.clarificationQuestions.length;
   const resolvedQuestionsCount = countResolvedQuestions(draftAnalysis, resolvedIds);
+  const totalDeliverablesCount = draftAnalysis.requestedDeliverables.length;
+  const completedDeliverablesCount = draftAnalysis.requestedDeliverables.filter((d) =>
+    Boolean(d.completed),
+  ).length;
 
   const handleExportPdf = () => {
     exportProjectBriefPdf({
@@ -165,6 +173,68 @@ export function BriefWorkflowSteps({
       approvedScopeVersion: activeScopeVersion,
       includeInternalNotes: includeNotesInPdf,
     });
+  };
+
+  const handleCopyBrief = async () => {
+    try {
+      const formattedBrief = formatProjectBriefAsText({
+        project,
+        analysis: {
+          ...analysis,
+          structuredAnalysis: draftAnalysis,
+          internalNotes,
+          resolvedQuestionIds: resolvedIds,
+        },
+        approvedScopeVersion: activeScopeVersion,
+        includeInternalNotes: includeNotesInPdf,
+      });
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.clipboard ||
+        typeof navigator.clipboard.writeText !== 'function'
+      ) {
+        throw new Error('Clipboard access is unavailable in this browser.');
+      }
+      await navigator.clipboard.writeText(formattedBrief);
+      setCopyBriefState('copied');
+      setTimeout(() => setCopyBriefState('idle'), 2500);
+    } catch {
+      setCopyBriefState('error');
+    }
+  };
+
+  const handleToggleDeliverableComplete = async (deliverableId: string) => {
+    setDeliverableError(null);
+    const previousAnalysis = draftAnalysis;
+    const nextDeliverables = draftAnalysis.requestedDeliverables.map((d) => {
+      if (d.id !== deliverableId) return d;
+      const nextCompleted = !Boolean(d.completed);
+      return {
+        ...d,
+        completed: nextCompleted,
+        completedAt: nextCompleted ? new Date().toISOString() : null,
+      };
+    });
+
+    const nextAnalysis: StructuredAnalysis = {
+      ...draftAnalysis,
+      requestedDeliverables: nextDeliverables,
+    };
+
+    onChangeDraftAnalysis(nextAnalysis);
+
+    if (onPersistAnalysisUpdate) {
+      try {
+        await onPersistAnalysisUpdate(nextAnalysis, resolvedIds);
+      } catch (err) {
+        onChangeDraftAnalysis(previousAnalysis);
+        setDeliverableError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to save deliverable checklist status.',
+        );
+      }
+    }
   };
 
   const updateQuestionAnswer = (questionId: string, answerText: string) => {
@@ -1035,6 +1105,19 @@ export function BriefWorkflowSteps({
 
             <button
               type="button"
+              onClick={() => void handleCopyBrief()}
+              className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+            >
+              {copyBriefState === 'copied' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-300" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-[#42DDF2]" />
+              )}
+              <span>{copyBriefState === 'copied' ? 'Copied Brief' : 'Copy Brief'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleExportPdf}
               className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
             >
@@ -1058,6 +1141,25 @@ export function BriefWorkflowSteps({
           </div>
         </div>
 
+        {copyBriefState === 'copied' && (
+          <div
+            role="status"
+            className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 px-3.5 py-2 text-xs text-emerald-200 flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>Formatted project brief copied to clipboard.</span>
+          </div>
+        )}
+
+        {copyBriefState === 'error' && (
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-500/10 border border-rose-400/30 px-3.5 py-2 text-xs text-rose-200"
+          >
+            Unable to copy brief automatically. Please use Export Brief PDF or copy sections manually.
+          </div>
+        )}
+
         <label className="inline-flex items-center gap-2 text-xs text-[#AAB9CC] cursor-pointer">
           <input
             type="checkbox"
@@ -1065,7 +1167,7 @@ export function BriefWorkflowSteps({
             onChange={(e) => onChangeIncludeNotesInPdf(e.target.checked)}
             className="rounded border-slate-500 bg-[#192C42]"
           />
-          <span>Include private internal notes in PDF export (excluded by default)</span>
+          <span>Include private internal notes in PDF export &amp; Copy Brief (excluded by default)</span>
         </label>
       </div>
 
@@ -1268,22 +1370,62 @@ export function BriefWorkflowSteps({
         </div>
 
         <div className="cf-card rounded-2xl p-6 space-y-3">
-          <h4 className="text-sm font-semibold text-white">
-            Requested Deliverables ({draftAnalysis.requestedDeliverables.length})
-          </h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold text-white">
+              Requested Deliverables ({totalDeliverablesCount})
+            </h4>
+            {totalDeliverablesCount > 0 && (
+              <StatusTag
+                label={`${completedDeliverablesCount} / ${totalDeliverablesCount} COMPLETED`}
+                tone={completedDeliverablesCount >= totalDeliverablesCount ? 'emerald' : 'slate'}
+              />
+            )}
+          </div>
+
+          {deliverableError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-500/10 border border-rose-400/30 px-3 py-2 text-xs text-rose-200"
+            >
+              {deliverableError}
+            </div>
+          )}
+
           {draftAnalysis.requestedDeliverables.length === 0 ? (
             <p className="text-xs text-[#AAB9CC]">No explicit deliverables listed.</p>
           ) : (
             <div className="space-y-2">
-              {draftAnalysis.requestedDeliverables.map((d) => (
-                <div key={d.id} className="cf-card-secondary rounded-xl p-3 text-xs space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">{d.name}</span>
-                    <StatusTag label={d.status} tone={deliverableTone(d.status)} />
+              {draftAnalysis.requestedDeliverables.map((d) => {
+                const isDone = Boolean(d.completed);
+                return (
+                  <div
+                    key={d.id}
+                    className={`cf-card-secondary rounded-xl p-3 text-xs space-y-1.5 border transition-colors ${
+                      isDone ? 'border-emerald-400/35' : 'border-white/10'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2.5 font-semibold text-white cursor-pointer select-none flex-1 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isDone}
+                          onChange={() => void handleToggleDeliverableComplete(d.id)}
+                          aria-label={`Mark deliverable ${d.name} complete`}
+                          className="rounded border-slate-500 bg-[#071321] shrink-0"
+                        />
+                        <span className={isDone ? 'line-through text-slate-300' : ''}>
+                          {d.name}
+                        </span>
+                      </label>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isDone && <StatusTag label="COMPLETED" tone="emerald" />}
+                        <StatusTag label={d.status} tone={deliverableTone(d.status)} />
+                      </div>
+                    </div>
+                    <p className="text-[#AAB9CC] pl-6">{d.description}</p>
                   </div>
-                  <p className="text-[#AAB9CC]">{d.description}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1344,6 +1486,18 @@ export function BriefWorkflowSteps({
         </button>
 
         <div className="flex flex-wrap items-center gap-2.5 justify-end">
+          <button
+            type="button"
+            onClick={() => void handleCopyBrief()}
+            className="cf-glass-btn inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+          >
+            {copyBriefState === 'copied' ? (
+              <Check className="w-3.5 h-3.5 text-emerald-300" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 text-[#42DDF2]" />
+            )}
+            <span>{copyBriefState === 'copied' ? 'Copied Brief' : 'Copy Brief'}</span>
+          </button>
           <button
             type="button"
             onClick={handleExportPdf}

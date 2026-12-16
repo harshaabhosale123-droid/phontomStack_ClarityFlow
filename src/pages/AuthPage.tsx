@@ -485,12 +485,13 @@ export function AuthPage({
                       <span>3. In Supabase &rarr; URL Configuration &rarr; Site URL (replaces localhost):</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          void copyToClipboard(
-                            'https://ais-dev-bjywuxspvgy2wus5mhtiq6-773072052141.asia-southeast1.run.app',
-                            'supabase_site_url',
-                          )
-                        }
+                        onClick={() => {
+                          const origin =
+                            typeof window !== 'undefined' && window.location?.origin
+                              ? window.location.origin
+                              : 'https://clarityflow.cv';
+                          void copyToClipboard(origin, 'supabase_site_url');
+                        }}
                         className="text-[10px] text-[#42DDF2] hover:underline flex items-center gap-1 cursor-pointer font-medium"
                       >
                         {copiedKey === 'supabase_site_url' ? (
@@ -502,7 +503,9 @@ export function AuthPage({
                       </button>
                     </div>
                     <div className="bg-[#071321] p-2 rounded-lg font-mono-data text-[11px] text-white/90 break-all border border-white/5 select-all">
-                      https://ais-dev-bjywuxspvgy2wus5mhtiq6-773072052141.asia-southeast1.run.app
+                      {typeof window !== 'undefined' && window.location?.origin
+                        ? window.location.origin
+                        : 'https://clarityflow.cv'}
                     </div>
                   </div>
 
@@ -511,12 +514,13 @@ export function AuthPage({
                       <span>4. In Supabase &rarr; URL Configuration &rarr; Redirect URLs:</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          void copyToClipboard(
-                            'https://ais-dev-bjywuxspvgy2wus5mhtiq6-773072052141.asia-southeast1.run.app/**',
-                            'supabase_redirect',
-                          )
-                        }
+                        onClick={() => {
+                          const origin =
+                            typeof window !== 'undefined' && window.location?.origin
+                              ? window.location.origin
+                              : 'https://clarityflow.cv';
+                          void copyToClipboard(`${origin}/**`, 'supabase_redirect');
+                        }}
                         className="text-[10px] text-[#42DDF2] hover:underline flex items-center gap-1 cursor-pointer font-medium"
                       >
                         {copiedKey === 'supabase_redirect' ? (
@@ -528,12 +532,16 @@ export function AuthPage({
                       </button>
                     </div>
                     <div className="bg-[#071321] p-2 rounded-lg font-mono-data text-[11px] text-white/90 break-all border border-white/5 select-all">
-                      https://ais-dev-bjywuxspvgy2wus5mhtiq6-773072052141.asia-southeast1.run.app/**
+                      {`${
+                        typeof window !== 'undefined' && window.location?.origin
+                          ? window.location.origin
+                          : 'https://clarityflow.cv'
+                      }/**`}
                     </div>
                   </div>
 
                   <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-200">
-                    <strong>Note:</strong> In Google Cloud Console OAuth consent screen, if Publishing Status is &quot;Testing&quot;, verify that your login email (<span className="text-white">harshaabhosale123@gmail.com</span>) is added under <strong>Test users</strong>.
+                    <strong>Note:</strong> In Google Cloud Console OAuth consent screen, if Publishing Status is &quot;Testing&quot;, verify that your login email address is added under <strong>Test users</strong>.
                   </div>
                 </div>
               )}

@@ -99,6 +99,7 @@ function ClarityFlowAppContent() {
   const [mailDispatches, setMailDispatches] = useState<MailDispatchRecord[]>([]);
   const [dispatchedRequests, setDispatchedRequests] = useState<ClientRequestDispatch[]>([]);
   const [freelancerNotifications, setFreelancerNotifications] = useState<FreelancerNotification[]>([]);
+  const [marketplaceError, setMarketplaceError] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
@@ -114,8 +115,11 @@ function ClarityFlowAppContent() {
       ]);
       setDispatchedRequests(reqs);
       setFreelancerNotifications(ntfs);
-    } catch {
-      // Keep polling non-intrusive on transient failures
+      setMarketplaceError(null);
+    } catch (err) {
+      setMarketplaceError(
+        err instanceof Error ? err.message : 'Unable to reach client request marketplace.',
+      );
     }
   }, [user, emailVerified, isClientPortal]);
 
@@ -125,7 +129,7 @@ function ClarityFlowAppContent() {
     setDataError(null);
     try {
       const uid = user.id;
-      const [prjs, clis, anls, scps, chgs, prps, lnks, shbs, mails, reqs, ntfs] = await Promise.all([
+      const [prjs, clis, anls, scps, chgs, prps, lnks, shbs, mails] = await Promise.all([
         listProjects(uid),
         listClients(uid),
         listAnalyses(uid),
@@ -135,8 +139,6 @@ function ClarityFlowAppContent() {
         listIntakeLinks(uid),
         listFreelancerSharedBriefs(uid),
         listFreelancerMailDispatches(uid),
-        fetchClientRequestsFeed('freelancer').catch(() => [] as ClientRequestDispatch[]),
-        fetchFreelancerNotifications().catch(() => [] as FreelancerNotification[]),
       ]);
       setProjects(prjs);
       setClients(clis);
@@ -147,8 +149,22 @@ function ClarityFlowAppContent() {
       setIntakeLinks(lnks);
       setSharedBriefs(shbs);
       setMailDispatches(mails);
-      setDispatchedRequests(reqs);
-      setFreelancerNotifications(ntfs);
+
+      try {
+        const [reqs, ntfs] = await Promise.all([
+          fetchClientRequestsFeed('freelancer'),
+          fetchFreelancerNotifications(),
+        ]);
+        setDispatchedRequests(reqs);
+        setFreelancerNotifications(ntfs);
+        setMarketplaceError(null);
+      } catch (mktErr) {
+        setDispatchedRequests([]);
+        setFreelancerNotifications([]);
+        setMarketplaceError(
+          mktErr instanceof Error ? mktErr.message : 'Client request marketplace unavailable.',
+        );
+      }
     } catch (err) {
       setDataError(formatFriendlySupabaseError(err));
     } finally {
@@ -476,6 +492,7 @@ function ClarityFlowAppContent() {
               freelancerName={userName}
               requests={dispatchedRequests}
               notifications={freelancerNotifications}
+              marketplaceError={marketplaceError}
               onRefreshAll={loadWorkspaceData}
               onRefreshFeedOnly={loadRequestDispatchFeed}
               onOpenProject={openProjectDetail}

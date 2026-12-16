@@ -261,10 +261,14 @@ export function MailView({
     : undefined;
 
   const handleCopy = async () => {
-    const content = `Subject: ${subject}\n\n${body}`;
-    await navigator.clipboard.writeText(content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      const content = `Subject: ${subject}\n\n${body}`;
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError('Unable to copy email to clipboard in this browser.');
+    }
   };
 
   return (
@@ -449,7 +453,7 @@ export function MailView({
                   ) : (
                     <Copy className="w-3.5 h-3.5 text-[#42DDF2]" />
                   )}
-                  <span>{copied ? 'Copied' : 'Copy Copy'}</span>
+                  <span>{copied ? 'Copied' : 'Copy Email'}</span>
                 </button>
 
                 {mailtoHref && (

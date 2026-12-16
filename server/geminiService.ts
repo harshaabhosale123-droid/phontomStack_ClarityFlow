@@ -23,6 +23,10 @@ export function getConfiguredModel(): string {
   return (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
 }
 
+export function isCustomModelConfigured(): boolean {
+  return Boolean(process.env.GEMINI_MODEL?.trim());
+}
+
 function createGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {

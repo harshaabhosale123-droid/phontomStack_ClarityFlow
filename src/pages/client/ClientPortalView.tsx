@@ -57,6 +57,7 @@ export function ClientPortalView({
   const [sharedBriefs, setSharedBriefs] = useState<SharedBriefRecord[]>([]);
   const [mails, setMails] = useState<MailDispatchRecord[]>([]);
   const [dispatchedRequests, setDispatchedRequests] = useState<ClientRequestDispatch[]>([]);
+  const [marketplaceError, setMarketplaceError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -109,14 +110,23 @@ export function ClientPortalView({
       setError(null);
     }
     try {
-      const [briefRows, mailRows, reqRows] = await Promise.all([
+      const [briefRows, mailRows] = await Promise.all([
         listClientSharedBriefs(clientEmail),
         listClientMailDispatches(clientEmail),
-        fetchClientRequestsFeed('client').catch(() => [] as ClientRequestDispatch[]),
       ]);
       setSharedBriefs(briefRows);
       setMails(mailRows);
-      setDispatchedRequests(reqRows);
+
+      try {
+        const reqRows = await fetchClientRequestsFeed('client');
+        setDispatchedRequests(reqRows);
+        setMarketplaceError(null);
+      } catch (mktErr) {
+        setDispatchedRequests([]);
+        setMarketplaceError(
+          mktErr instanceof Error ? mktErr.message : 'Client request marketplace unavailable.',
+        );
+      }
       if (briefRows.length > 0 && !selectedShareId) {
         setSelectedShareId(briefRows[0].shareId);
         setReplyShareId(briefRows[0].shareId);
@@ -537,9 +547,9 @@ export function ClientPortalView({
           })}
         </div>
 
-        {error && (
+        {(error || (tab === 'send-request' && marketplaceError)) && (
           <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300">
-            {error}
+            {error || marketplaceError}
           </div>
         )}
         {notice && (
