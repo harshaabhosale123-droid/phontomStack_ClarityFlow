@@ -354,6 +354,10 @@ describe('Supabase Marketplace Persistence & Production Domain Redirect Configur
         permanent?: boolean;
         has?: Array<{ type?: string; value?: string }>;
       }>;
+      rewrites?: Array<{
+        source?: string;
+        destination?: string;
+      }>;
     };
 
     const wwwRedirect = parsed.redirects?.find(
@@ -364,5 +368,13 @@ describe('Supabase Marketplace Persistence & Production Domain Redirect Configur
     expect(wwwRedirect).toBeDefined();
     expect(wwwRedirect?.permanent).toBe(true);
     expect(wwwRedirect?.source).toBe('/(.*)');
+
+    const sitemapRewriteExclusion = parsed.rewrites?.some(
+      (rew) => rew.source?.includes('sitemap\\.xml') && rew.destination === '/index.html',
+    );
+    // The index rewrite should exclude sitemap.xml
+    const spaRewrite = parsed.rewrites?.find((rew) => rew.destination === '/index.html');
+    expect(spaRewrite?.source).toContain('sitemap\\.xml');
+    expect(spaRewrite?.source).toContain('robots\\.txt');
   });
 });
