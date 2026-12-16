@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, requireSupabaseClient, supabase } from '../lib/supabase';
 import { formatFriendlySupabaseError } from '../lib/supabaseError';
@@ -11,6 +11,123 @@ import type { PortalRole, UserProfile } from '../shared/types';
 
 const PREFERRED_ROLE_KEY = 'cf_preferred_portal_role';
 const OAUTH_PENDING_KEY = 'cf_oauth_pending';
+const RESEND_COOLDOWN_KEY = 'cf_resend_verification_until';
+const RESET_COOLDOWN_KEY = 'cf_reset_password_until';
+export const AUTH_EMAIL_COOLDOWN_SECONDS = 60;
+
+export type AuthCallbackRouteTarget = 'auth' | 'workspace' | null;
+
+export interface ParsedAuthCallbackParams {
+  code: string | null;
+  tokenHash: string | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  type: string | null;
+  error: string | null;
+  errorCode: string | null;
+  errorDescription: string | null;
+  hasCallbackPayload: boolean;
+}
+
+export function parseAuthCallbackParams(search: string, hash: string): ParsedAuthCallbackParams {
+  const searchParams = new URLSearchParams(search || '');
+  const hashClean = (hash || '').replace(/^#/, '');
+  const hashParams = new URLSearchParams(hashClean);
+
+  const code = searchParams.get('code');
+  const tokenHash = searchParams.get('token_hash');
+  const accessToken = hashParams.get('access_token');
+  const refreshToken = hashParams.get('refresh_token');
+  const type = hashParams.get('type') || searchParams.get('type');
+  const error = searchParams.get('error') || hashParams.get('error');
+  const errorCode = searchParams.get('error_code') || hashParams.get('error_code');
+  const errorDescription =
+    searchParams.get('error_description') ||
+    hashParams.get('error_description') ||
+    searchParams.get('message') ||
+    hashParams.get('message');
+
+  const hasCallbackPayload = Boolean(
+    code || tokenHash || accessToken || error || errorCode || errorDescription || type,
+  );
+
+  return {
+    code,
+    tokenHash,
+    accessToken,
+    refreshToken,
+    type,
+    error,
+    errorCode,
+    errorDescription,
+    hasCallbackPayload,
+  };
+}
+
+export function classifyAuthCallbackError(params: {
+  error?: string | null;
+  errorCode?: string | null;
+  errorDescription?: string | null;
+}): string {
+  const code = (params.errorCode || '').toLowerCase();
+  const desc = (params.errorDescription || '').replace(/\+/g, ' ').trim();
+  const raw = `${code} ${params.error || ''} ${desc}`.toLowerCase();
+
+  if (
+    code === 'otp_expired' ||
+    raw.includes('expired') ||
+    raw.includes('otp_expired') ||
+    raw.includes('token has expired')
+  ) {
+    return 'Verification link expired. The confirmation or password reset link has expired or was already used. Request a fresh link below.';
+  }
+
+  return `Verification failed. ${desc || 'The authentication link is invalid or could not be verified.'}`;
+}
+
+export function validateEmailAddress(email: string): string | null {
+  const trimmed = email.trim();
+  if (!trimmed || trimmed.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return 'Please enter a valid email address.';
+  }
+  return null;
+}
+
+export function validatePasswordStrength(password: string): string | null {
+  if (!password || password.length < 6) {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (password.length > 128) {
+    return 'Password must be 128 characters or fewer.';
+  }
+  return null;
+}
+
+function readCooldownRemaining(storageKey: string): number {
+  try {
+    const raw = sessionStorage.getItem(storageKey);
+    if (!raw) return 0;
+    const until = Number(raw);
+    if (!Number.isFinite(until)) return 0;
+    const remaining = Math.ceil((until - Date.now()) / 1000);
+    if (remaining <= 0) {
+      sessionStorage.removeItem(storageKey);
+      return 0;
+    }
+    return remaining;
+  } catch {
+    return 0;
+  }
+}
+
+function startCooldownStorage(storageKey: string, seconds = AUTH_EMAIL_COOLDOWN_SECONDS): number {
+  try {
+    sessionStorage.setItem(storageKey, String(Date.now() + seconds * 1000));
+  } catch {
+    // Ignore storage access errors
+  }
+  return seconds;
+}
 
 function readStoredPreferredRole(): PortalRole | undefined {
   try {
@@ -78,15 +195,22 @@ export function getSupabaseUserAvatar(user: User | null): string {
   return typeof candidate === 'string' ? candidate : '';
 }
 
-interface AuthContextValue {
+export interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
   authReady: boolean;
   emailVerified: boolean;
   pendingVerificationEmail: string | null;
+  passwordRecoveryActive: boolean;
+  authCallbackRouteTarget: AuthCallbackRouteTarget;
   authError: string | null;
+  authNotice: string | null;
+  resendCooldownSeconds: number;
+  resetCooldownSeconds: number;
   supabaseConfigured: boolean;
   clearAuthError: () => void;
+  clearAuthNotice: () => void;
+  consumeAuthCallbackRouteTarget: () => AuthCallbackRouteTarget;
   loginWithGoogle: (preferredRole?: PortalRole) => Promise<void>;
   loginWithEmail: (email: string, password: string, preferredRole?: PortalRole) => Promise<void>;
   registerWithEmail: (
@@ -96,6 +220,8 @@ interface AuthContextValue {
     preferredRole?: PortalRole,
   ) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
+  updatePassword: (newPassword: string) => Promise<void>;
+  cancelPasswordRecovery: () => Promise<void>;
   resendVerificationEmail: (emailOverride?: string) => Promise<void>;
   refreshVerificationStatus: () => Promise<boolean>;
   saveProfileSettings: (updates: UserProfileUpdateInput) => Promise<void>;
@@ -103,9 +229,9 @@ interface AuthContextValue {
   logout: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
-function mapSupabaseAuthError(err: unknown): string {
+export function mapSupabaseAuthError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err || 'Authentication failed.');
   const lower = msg.toLowerCase();
 
@@ -115,17 +241,35 @@ function mapSupabaseAuthError(err: unknown): string {
   if (lower.includes('email not confirmed')) {
     return 'Please verify your email address from the confirmation link in your inbox before signing in.';
   }
-  if (lower.includes('user already registered') || lower.includes('already been registered')) {
-    return 'An account with this email already exists. Try signing in instead.';
+  if (
+    lower.includes('user already registered') ||
+    lower.includes('already been registered') ||
+    lower.includes('account already registered')
+  ) {
+    return 'Account already registered. An account with this email already exists — try signing in or resetting your password.';
   }
   if (lower.includes('password should be at least')) {
     return 'Password must be at least 6 characters long.';
   }
+  if (lower.includes('new password should be different') || lower.includes('same_password')) {
+    return 'Your new password must be different from your current password.';
+  }
   if (lower.includes('unable to validate email address') || lower.includes('invalid email')) {
     return 'Please enter a valid email address.';
   }
-  if (lower.includes('rate limit') || lower.includes('too many requests')) {
-    return 'Too many attempts. Please wait a moment before trying again.';
+  if (lower.includes('otp_expired') || lower.includes('token has expired')) {
+    return 'Verification link expired. Please request a new email link.';
+  }
+  if (
+    lower.includes('jwt expired') ||
+    lower.includes('session_not_found') ||
+    lower.includes('invalid refresh token') ||
+    lower.includes('refresh_token_not_found')
+  ) {
+    return 'Session expired. Please sign in again.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests') || lower.includes('over_email_send_rate_limit')) {
+    return 'Too many email or login attempts. Please wait a minute before trying again.';
   }
   if (lower.includes('provider is not enabled') || lower.includes('provider not enabled')) {
     return 'Google provider is not enabled in your Supabase Auth settings yet. Please enable Google in Supabase Dashboard -> Authentication -> Providers.';
@@ -150,9 +294,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+  const [passwordRecoveryActive, setPasswordRecoveryActive] = useState(false);
+  const [authCallbackRouteTarget, setAuthCallbackRouteTarget] =
+    useState<AuthCallbackRouteTarget>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [resendCooldownSeconds, setResendCooldownSeconds] = useState<number>(() =>
+    readCooldownRemaining(RESEND_COOLDOWN_KEY),
+  );
+  const [resetCooldownSeconds, setResetCooldownSeconds] = useState<number>(() =>
+    readCooldownRemaining(RESET_COOLDOWN_KEY),
+  );
 
-  const inFlightSyncRef = React.useRef<Map<string, Promise<void>>>(new Map());
+  const inFlightSyncRef = useRef<Map<string, Promise<void>>>(new Map());
+  const intentionalLogoutRef = useRef(false);
+  const hadActiveSessionRef = useRef(false);
+
+  useEffect(() => {
+    if (resendCooldownSeconds <= 0 && resetCooldownSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldownSeconds(readCooldownRemaining(RESEND_COOLDOWN_KEY));
+      setResetCooldownSeconds(readCooldownRemaining(RESET_COOLDOWN_KEY));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldownSeconds, resetCooldownSeconds]);
 
   const syncUserProfile = useCallback(async (nextUser: User | null, preferredRole?: PortalRole) => {
     if (!nextUser) {
@@ -166,6 +331,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     setPendingVerificationEmail(null);
+    hadActiveSessionRef.current = true;
     const metaRole = (nextUser.user_metadata as Record<string, unknown> | undefined)?.portal_role;
     const effectivePreferredRole =
       preferredRole ??
@@ -212,23 +378,139 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let mounted = true;
+    const client = supabase;
 
-    void supabase.auth.getSession().then(async ({ data, error }) => {
-      if (!mounted) return;
-      if (error) {
-        setAuthError(mapSupabaseAuthError(error));
+    const callbackParams =
+      typeof window !== 'undefined'
+        ? parseAuthCallbackParams(window.location.search, window.location.hash)
+        : parseAuthCallbackParams('', '');
+
+    const initAuth = async () => {
+      if (callbackParams.error || callbackParams.errorCode || callbackParams.errorDescription) {
+        const errMsg = classifyAuthCallbackError(callbackParams);
+        if (mounted) {
+          setAuthError(errMsg);
+          setAuthCallbackRouteTarget('auth');
+        }
       }
+
+      if (callbackParams.type === 'recovery' && !callbackParams.error) {
+        if (mounted) {
+          setPasswordRecoveryActive(true);
+          setAuthCallbackRouteTarget('auth');
+          setAuthNotice('Verification successful. Choose a new password for your account below.');
+        }
+      }
+
+      // Handle explicit token_hash links (if email template or link forwards token_hash & type)
+      if (callbackParams.tokenHash && callbackParams.type && !callbackParams.error) {
+        const otpType =
+          callbackParams.type === 'recovery' ||
+          callbackParams.type === 'signup' ||
+          callbackParams.type === 'email_change' ||
+          callbackParams.type === 'email'
+            ? callbackParams.type
+            : 'email';
+        const { error: otpError } = await client.auth.verifyOtp({
+          token_hash: callbackParams.tokenHash,
+          type: otpType,
+        });
+        if (otpError && mounted) {
+          setAuthError(
+            classifyAuthCallbackError({
+              error: otpError.message,
+              errorCode: (otpError as { code?: string }).code,
+              errorDescription: otpError.message,
+            }),
+          );
+          setAuthCallbackRouteTarget('auth');
+        }
+      }
+
+      const { data, error } = await client.auth.getSession();
+      if (!mounted) return;
+
+      if (error) {
+        if (callbackParams.hasCallbackPayload) {
+          setAuthError(
+            classifyAuthCallbackError({
+              error: error.message,
+              errorCode: (error as { code?: string }).code,
+              errorDescription: error.message,
+            }),
+          );
+          setAuthCallbackRouteTarget('auth');
+        } else {
+          setAuthError(mapSupabaseAuthError(error));
+        }
+      }
+
       const nextUser = data.session?.user ?? null;
       setUser(nextUser);
       await syncUserProfile(nextUser);
+
+      if (mounted && nextUser && isSupabaseUserVerified(nextUser)) {
+        if (callbackParams.type === 'recovery') {
+          setPasswordRecoveryActive(true);
+          setAuthCallbackRouteTarget('auth');
+        } else if (
+          callbackParams.hasCallbackPayload &&
+          !callbackParams.error &&
+          !callbackParams.errorCode
+        ) {
+          setAuthNotice('Verification successful! Your email is confirmed.');
+          setAuthCallbackRouteTarget('workspace');
+        }
+      } else if (
+        mounted &&
+        callbackParams.hasCallbackPayload &&
+        !callbackParams.error &&
+        !nextUser
+      ) {
+        // E.g. link already consumed or missing session
+        setAuthError(
+          'Verification failed. The link may have expired or already been used — sign in or request a new link below.',
+        );
+        setAuthCallbackRouteTarget('auth');
+      }
+
+      if (typeof window !== 'undefined' && callbackParams.hasCallbackPayload) {
+        const keepWorkspaceHash =
+          !callbackParams.error && window.location.hash === '#workspace' ? '#workspace' : '';
+        const cleanPath =
+          window.location.pathname === '/auth/callback' ||
+          window.location.pathname === '/auth/callback/' ||
+          window.location.pathname === '/auth-callback.html'
+            ? '/'
+            : window.location.pathname;
+        window.history.replaceState(null, '', cleanPath + keepWorkspaceHash);
+      }
+
       if (mounted) setAuthReady(true);
-    });
+    };
+
+    void initAuth();
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    } = client.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
       const nextUser = session?.user ?? null;
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryActive(true);
+        setAuthCallbackRouteTarget('auth');
+        setAuthNotice('Verification successful. Enter and confirm your new password below.');
+      } else if (event === 'SIGNED_OUT') {
+        if (hadActiveSessionRef.current && !intentionalLogoutRef.current) {
+          setAuthError('Session expired. Please sign in again.');
+          setAuthCallbackRouteTarget('auth');
+        }
+        hadActiveSessionRef.current = false;
+        intentionalLogoutRef.current = false;
+        setPasswordRecoveryActive(false);
+      }
+
       setUser(nextUser);
       await syncUserProfile(nextUser);
       if (mounted) setAuthReady(true);
@@ -241,10 +523,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [syncUserProfile]);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
+  const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
+  const consumeAuthCallbackRouteTarget = useCallback((): AuthCallbackRouteTarget => {
+    const current = authCallbackRouteTarget;
+    if (current !== null) {
+      setAuthCallbackRouteTarget(null);
+    }
+    return current;
+  }, [authCallbackRouteTarget]);
 
   const loginWithGoogle = useCallback(
     async (preferredRole?: PortalRole) => {
       setAuthError(null);
+      setAuthNotice(null);
       if (preferredRole) writeStoredPreferredRole(preferredRole);
       setOAuthPendingFlag(true);
 
@@ -334,6 +625,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               if (currentUser) {
                 setUser(currentUser);
                 await syncUserProfile(currentUser);
+                setAuthNotice('Login successful! Signed in with Google.');
               }
               resolve();
             } catch (err) {
@@ -445,6 +737,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithEmail = useCallback(
     async (email: string, password: string, preferredRole?: PortalRole) => {
       setAuthError(null);
+      setAuthNotice(null);
+
+      const emailErr = validateEmailAddress(email);
+      if (emailErr) {
+        setAuthError(emailErr);
+        throw new Error(emailErr);
+      }
+      if (!password) {
+        const pwErr = 'Please enter your password.';
+        setAuthError(pwErr);
+        throw new Error(pwErr);
+      }
+
       if (preferredRole) writeStoredPreferredRole(preferredRole);
       try {
         const client = requireSupabaseClient();
@@ -459,7 +764,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throw error;
         }
         setUser(data.user);
+        setPasswordRecoveryActive(false);
         await syncUserProfile(data.user, preferredRole);
+        if (data.user && isSupabaseUserVerified(data.user)) {
+          setAuthNotice('Login successful! Welcome back to ClarityFlow.');
+        }
       } catch (err) {
         writeStoredPreferredRole(undefined);
         const msg = mapSupabaseAuthError(err);
@@ -478,27 +787,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       preferredRole: PortalRole = 'freelancer',
     ) => {
       setAuthError(null);
+      setAuthNotice(null);
+
+      const trimmedName = fullName.trim();
+      if (!trimmedName || trimmedName.length > 120) {
+        const nameErr = 'Please enter your name (1–120 characters).';
+        setAuthError(nameErr);
+        throw new Error(nameErr);
+      }
+      const emailErr = validateEmailAddress(email);
+      if (emailErr) {
+        setAuthError(emailErr);
+        throw new Error(emailErr);
+      }
+      const pwErr = validatePasswordStrength(password);
+      if (pwErr) {
+        setAuthError(pwErr);
+        throw new Error(pwErr);
+      }
+
       writeStoredPreferredRole(preferredRole);
       try {
         const client = requireSupabaseClient();
-        const normalizedEmail = email.trim();
+        const normalizedEmail = email.trim().toLowerCase();
         const { data, error } = await client.auth.signUp({
           email: normalizedEmail,
           password,
           options: {
             data: {
-              full_name: fullName.trim(),
+              full_name: trimmedName,
               portal_role: preferredRole,
             },
             emailRedirectTo: window.location.origin,
           },
         });
         if (error) throw error;
+
+        // Supabase returns empty identities array when email already exists and confirmation is required
+        if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          throw new Error(
+            'Account already registered. An account with this email already exists — try signing in or resetting your password.',
+          );
+        }
+
         setUser(data.user);
         if (data.user && isSupabaseUserVerified(data.user) && data.session) {
           await syncUserProfile(data.user, preferredRole);
+          setAuthNotice('Account created and verified! Welcome to ClarityFlow.');
         } else {
           setPendingVerificationEmail(normalizedEmail);
+          setResendCooldownSeconds(startCooldownStorage(RESEND_COOLDOWN_KEY));
+          setAuthNotice(
+            `Check your email! We sent a verification link to ${normalizedEmail}.`,
+          );
         }
       } catch (err) {
         writeStoredPreferredRole(undefined);
@@ -512,12 +853,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const requestPasswordReset = useCallback(async (email: string) => {
     setAuthError(null);
+    setAuthNotice(null);
+
+    const emailErr = validateEmailAddress(email);
+    if (emailErr) {
+      setAuthError(emailErr);
+      throw new Error(emailErr);
+    }
+
+    const remaining = readCooldownRemaining(RESET_COOLDOWN_KEY);
+    if (remaining > 0) {
+      setResetCooldownSeconds(remaining);
+      const waitMsg = `Please wait ${remaining}s before requesting another password reset email.`;
+      setAuthError(waitMsg);
+      throw new Error(waitMsg);
+    }
+
     try {
       const client = requireSupabaseClient();
       const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: window.location.origin,
       });
       if (error) throw error;
+      setResetCooldownSeconds(startCooldownStorage(RESET_COOLDOWN_KEY));
+      setAuthNotice(
+        'Password reset email sent. If an account exists for that email address, check your inbox for the reset link.',
+      );
     } catch (err) {
       const msg = mapSupabaseAuthError(err);
       setAuthError(msg);
@@ -525,10 +886,71 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const updatePassword = useCallback(
+    async (newPassword: string) => {
+      setAuthError(null);
+      setAuthNotice(null);
+
+      const pwErr = validatePasswordStrength(newPassword);
+      if (pwErr) {
+        setAuthError(pwErr);
+        throw new Error(pwErr);
+      }
+
+      try {
+        const client = requireSupabaseClient();
+        const { data, error } = await client.auth.updateUser({
+          password: newPassword,
+        });
+        if (error) throw error;
+
+        setPasswordRecoveryActive(false);
+        const updatedUser = data.user ?? null;
+        if (updatedUser) {
+          setUser(updatedUser);
+          await syncUserProfile(updatedUser);
+        }
+        setAuthCallbackRouteTarget('workspace');
+        setAuthNotice('Password updated successfully.');
+      } catch (err) {
+        const msg = mapSupabaseAuthError(err);
+        setAuthError(msg);
+        throw new Error(msg);
+      }
+    },
+    [syncUserProfile],
+  );
+
+  const cancelPasswordRecovery = useCallback(async () => {
+    setPasswordRecoveryActive(false);
+    setAuthError(null);
+    setAuthNotice(null);
+    intentionalLogoutRef.current = true;
+    hadActiveSessionRef.current = false;
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setUser(null);
+    setProfile(null);
+  }, []);
+
   const resendVerificationEmail = useCallback(
     async (emailOverride?: string) => {
       const targetEmail = (emailOverride || pendingVerificationEmail || user?.email || '').trim();
-      if (!targetEmail) return;
+      const emailErr = validateEmailAddress(targetEmail);
+      if (emailErr) {
+        setAuthError(emailErr);
+        throw new Error(emailErr);
+      }
+
+      const remaining = readCooldownRemaining(RESEND_COOLDOWN_KEY);
+      if (remaining > 0) {
+        setResendCooldownSeconds(remaining);
+        const waitMsg = `Please wait ${remaining}s before requesting another verification email.`;
+        setAuthError(waitMsg);
+        throw new Error(waitMsg);
+      }
+
       setAuthError(null);
       try {
         const client = requireSupabaseClient();
@@ -540,6 +962,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           },
         });
         if (error) throw error;
+        setResendCooldownSeconds(startCooldownStorage(RESEND_COOLDOWN_KEY));
+        setAuthNotice(
+          'Check your email. If an unverified account exists for that email, a fresh verification link has been sent.',
+        );
       } catch (err) {
         const msg = mapSupabaseAuthError(err);
         setAuthError(msg);
@@ -558,6 +984,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (isSupabaseUserVerified(refreshedUser)) {
         setPendingVerificationEmail(null);
         await syncUserProfile(refreshedUser, readStoredPreferredRole());
+        setAuthNotice('Verification successful! Your ClarityFlow account is active.');
         return true;
       }
     }
@@ -594,8 +1021,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    intentionalLogoutRef.current = true;
+    hadActiveSessionRef.current = false;
     setAuthError(null);
+    setAuthNotice(null);
     setPendingVerificationEmail(null);
+    setPasswordRecoveryActive(false);
+    setAuthCallbackRouteTarget(null);
     writeStoredPreferredRole(undefined);
     setOAuthPendingFlag(false);
     if (supabase) {
@@ -613,13 +1045,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authReady,
         emailVerified: isSupabaseUserVerified(user),
         pendingVerificationEmail,
+        passwordRecoveryActive,
+        authCallbackRouteTarget,
         authError,
+        authNotice,
+        resendCooldownSeconds,
+        resetCooldownSeconds,
         supabaseConfigured: isSupabaseConfigured,
         clearAuthError,
+        clearAuthNotice,
+        consumeAuthCallbackRouteTarget,
         loginWithGoogle,
         loginWithEmail,
         registerWithEmail,
         requestPasswordReset,
+        updatePassword,
+        cancelPasswordRecovery,
         resendVerificationEmail,
         refreshVerificationStatus,
         saveProfileSettings,

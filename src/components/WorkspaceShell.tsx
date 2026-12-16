@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   FileCheck2,
@@ -98,6 +98,17 @@ export function WorkspaceShell({
   children,
 }: WorkspaceShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   const navContent = (
     <div className="flex flex-col h-full">
@@ -235,10 +246,16 @@ export function WorkspaceShell({
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
+            aria-hidden="true"
             className="fixed inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-[#101E30]/92 backdrop-blur-xl border-r border-white/15 h-full z-10">
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Workspace navigation menu"
+            className="relative w-72 max-w-[85vw] bg-[#101E30]/92 backdrop-blur-xl border-r border-white/15 h-full z-10"
+          >
             {navContent}
           </aside>
         </div>

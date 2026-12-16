@@ -26,18 +26,48 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   };
 }
 
+const AI_REQUEST_TIMEOUT_MS = 60_000;
+const STANDARD_REQUEST_TIMEOUT_MS = 25_000;
+
+async function fetchJsonSafe<T>(
+  url: string,
+  init: RequestInit,
+  timeoutMs = STANDARD_REQUEST_TIMEOUT_MS,
+): Promise<{ res: Response; data: T }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+    const data = (await res.json().catch(() => ({}))) as T;
+    return { res, data };
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your connection and try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function requestBriefAnalysis(payload: {
   projectName?: string;
   originalClientRequest: string;
 }): Promise<StructuredAnalysis> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/analyze-brief', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
+  const { res, data } = await fetchJsonSafe<{ analysis?: StructuredAnalysis; error?: string }>(
+    '/api/ai/analyze-brief',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    AI_REQUEST_TIMEOUT_MS,
+  );
 
-  const data = (await res.json()) as { analysis?: StructuredAnalysis; error?: string };
   if (!res.ok || !data.analysis) {
     throw new Error(data.error || 'Unable to analyze project brief.');
   }

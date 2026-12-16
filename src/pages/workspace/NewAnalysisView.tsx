@@ -167,6 +167,12 @@ export function NewAnalysisView({
       setError('Please enter at least 10 characters of client requirements before analyzing.');
       return;
     }
+    if (requestText.length > 35000) {
+      setError(
+        'Client request exceeds maximum allowed size (35,000 characters). Please shorten or split the request before analyzing.',
+      );
+      return;
+    }
 
     setAnalyzing(true);
     setError(null);
@@ -241,6 +247,17 @@ export function NewAnalysisView({
         internalNotes,
         resolvedQuestionIds: resolvedIds,
       });
+      setLatestSaved((prev) =>
+        prev
+          ? {
+              ...prev,
+              structuredAnalysis: draftAnalysis,
+              internalNotes,
+              resolvedQuestionIds: resolvedIds,
+              updatedAt: new Date().toISOString(),
+            }
+          : prev,
+      );
       await onRefresh();
       setStatusMessage('Brief edits, resolved items, and notes saved to Supabase.');
     } catch (err) {
@@ -260,6 +277,17 @@ export function NewAnalysisView({
         internalNotes,
         resolvedQuestionIds: nextResolvedIds,
       });
+      setLatestSaved((prev) =>
+        prev
+          ? {
+              ...prev,
+              structuredAnalysis: nextAnalysis,
+              internalNotes,
+              resolvedQuestionIds: nextResolvedIds,
+              updatedAt: new Date().toISOString(),
+            }
+          : prev,
+      );
     }
     setDraftAnalysis(nextAnalysis);
     setResolvedIds(nextResolvedIds);

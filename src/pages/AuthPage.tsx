@@ -14,7 +14,11 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BrandMark } from '../components/BrandMark';
-import { useAuth } from '../context/AuthContext';
+import {
+  useAuth,
+  validateEmailAddress,
+  validatePasswordStrength,
+} from '../context/AuthContext';
 import type { PortalRole } from '../shared/types';
 
 type AuthMode = 'login' | 'register' | 'reset';
@@ -32,16 +36,23 @@ export function AuthPage({
     user,
     emailVerified,
     pendingVerificationEmail,
+    passwordRecoveryActive,
     supabaseConfigured,
     loginWithGoogle,
     loginWithEmail,
     registerWithEmail,
     requestPasswordReset,
+    updatePassword,
+    cancelPasswordRecovery,
     resendVerificationEmail,
     refreshVerificationStatus,
     logout,
     authError,
+    authNotice,
+    resendCooldownSeconds,
+    resetCooldownSeconds,
     clearAuthError,
+    clearAuthNotice,
   } = useAuth();
 
   const [portalRole, setPortalRole] = useState<PortalRole>(initialRole);
@@ -49,6 +60,9 @@ export function AuthPage({
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [showOAuthGuide, setShowOAuthGuide] = useState(false);
@@ -64,10 +78,16 @@ export function AuthPage({
     }
   };
 
+  const resetFormMessages = () => {
+    clearAuthError();
+    clearAuthNotice();
+    setLocalError(null);
+    setInfoMessage(null);
+  };
+
   const handleGoogleSignIn = async () => {
     setSubmitting(true);
-    setInfoMessage(null);
-    clearAuthError();
+    resetFormMessages();
     try {
       await loginWithGoogle(portalRole);
     } catch {
@@ -80,20 +100,15 @@ export function AuthPage({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    setInfoMessage(null);
-    clearAuthError();
+    resetFormMessages();
 
     try {
       if (mode === 'login') {
         await loginWithEmail(email, password, portalRole);
       } else if (mode === 'register') {
         await registerWithEmail(fullName, email, password, portalRole);
-        setInfoMessage('Account created. A verification email has been sent to your inbox.');
       } else {
         await requestPasswordReset(email);
-        setInfoMessage(
-          'Password reset instructions have been sent if an account exists for that email.',
-        );
       }
     } catch {
       // Handled via authError
@@ -101,6 +116,132 @@ export function AuthPage({
       setSubmitting(false);
     }
   };
+
+  const handlePasswordUpdateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    clearAuthError();
+
+    const pwErr = validatePasswordStrength(newPassword);
+    if (pwErr) {
+      setLocalError(pwErr);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setLocalError('Passwords do not match. Please enter the same password in both fields.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await updatePassword(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch {
+      // Handled via authError
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const displayedError = localError || authError;
+  const displayedNotice = authNotice || infoMessage;
+
+  // Password recovery completion screen (after clicking reset link in email)
+  if (passwordRecoveryActive) {
+    return (
+      <div className="min-h-screen bg-[#071321] text-white flex items-center justify-center p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.4 }}
+          className="cf-card cf-gloss-sheen max-w-md w-full rounded-2xl p-7 space-y-5"
+        >
+          <div className="flex items-center gap-3">
+            <BrandMark size={28} />
+            <div>
+              <h1 className="text-xl font-bold">Set a new password</h1>
+              <p className="text-xs text-[#AAB9CC]">
+                Choose a new password for {user?.email || 'your ClarityFlow account'}.
+              </p>
+            </div>
+          </div>
+
+          {displayedNotice && (
+            <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] leading-relaxed">
+              {displayedNotice}
+            </div>
+          )}
+
+          {displayedError && (
+            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300 leading-relaxed">
+              {displayedError}
+            </div>
+          )}
+
+          <form onSubmit={handlePasswordUpdateSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="auth-new-password" className="block text-xs font-medium text-[#AAB9CC] mb-1.5">
+                New Password
+              </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-[#AAB9CC] absolute left-3.5 top-3" />
+                <input
+                  id="auth-new-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="cf-glass-input w-full rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-400"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="auth-confirm-password"
+                className="block text-xs font-medium text-[#AAB9CC] mb-1.5"
+              >
+                Confirm New Password
+              </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-[#AAB9CC] absolute left-3.5 top-3" />
+                <input
+                  id="auth-confirm-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your new password"
+                  className="cf-glass-input w-full rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-400"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="cf-cyan-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>Update Password</span>
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={() => void cancelPasswordRecovery()}
+            className="w-full py-2 text-xs text-[#AAB9CC] hover:text-white transition-colors cursor-pointer"
+          >
+            Cancel and return to sign in
+          </button>
+        </motion.div>
+      </div>
+    );
+  }
 
   // If signed in or registered with Email/Password and email is not yet verified
   if ((user && !emailVerified) || pendingVerificationEmail) {
@@ -121,25 +262,36 @@ export function AuthPage({
           <p className="text-sm text-[#AAB9CC] leading-relaxed">
             Your ClarityFlow {portalRole === 'client' ? 'Client Portal' : 'Freelancer'} account (
             <span className="text-white">{verificationEmail}</span>) must have a verified email
-            address before accessing Supabase workspace records.
+            address before accessing workspace records. Check your inbox and spam folder for the
+            confirmation link.
           </p>
 
-          {infoMessage && (
-            <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2]">
-              {infoMessage}
+          {displayedNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] leading-relaxed"
+            >
+              {displayedNotice}
             </div>
           )}
 
           {!supabaseConfigured && (
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 leading-relaxed">
+            <div
+              role="status"
+              className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 leading-relaxed"
+            >
               Supabase environment variables (<code className="text-white">VITE_SUPABASE_URL</code>{' '}
               and <code className="text-white">VITE_SUPABASE_ANON_KEY</code>) are not configured yet.
             </div>
           )}
 
-          {authError && (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300">
-              {authError}
+          {displayedError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300 leading-relaxed"
+            >
+              {displayedError}
             </div>
           )}
 
@@ -148,6 +300,7 @@ export function AuthPage({
               type="button"
               onClick={async () => {
                 setSubmitting(true);
+                clearAuthError();
                 const verified = await refreshVerificationStatus();
                 if (!verified) {
                   setInfoMessage(
@@ -171,19 +324,21 @@ export function AuthPage({
               type="button"
               onClick={async () => {
                 setSubmitting(true);
+                setInfoMessage(null);
                 try {
-                  await resendVerificationEmail();
-                  setInfoMessage('Verification email resent.');
+                  await resendVerificationEmail(verificationEmail);
                 } catch {
                   // surfaced via authError
                 } finally {
                   setSubmitting(false);
                 }
               }}
-              disabled={submitting}
-              className="cf-glass-btn w-full py-2.5 px-4 rounded-xl text-sm font-medium text-white cursor-pointer"
+              disabled={submitting || resendCooldownSeconds > 0}
+              className="cf-glass-btn w-full py-2.5 px-4 rounded-xl text-sm font-medium text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              Resend Verification Email
+              {resendCooldownSeconds > 0
+                ? `Resend Verification Email (${resendCooldownSeconds}s)`
+                : 'Resend Verification Email'}
             </button>
 
             <button
@@ -191,7 +346,7 @@ export function AuthPage({
               onClick={() => void logout()}
               className="w-full py-2 text-xs text-[#AAB9CC] hover:text-white transition-colors cursor-pointer"
             >
-              Sign out and use another account
+              {user ? 'Sign out and use another account' : 'Back to sign in'}
             </button>
           </div>
         </motion.div>
@@ -200,6 +355,16 @@ export function AuthPage({
   }
 
   const isClient = portalRole === 'client';
+  const showResendShortcut =
+    Boolean(displayedError) &&
+    (displayedError!.toLowerCase().includes('verify') ||
+      displayedError!.toLowerCase().includes('expired') ||
+      displayedError!.toLowerCase().includes('verification failed'));
+  const showResetShortcut =
+    mode !== 'reset' &&
+    Boolean(displayedError) &&
+    (displayedError!.toLowerCase().includes('already registered') ||
+      displayedError!.toLowerCase().includes('expired'));
 
   return (
     <div className="min-h-screen bg-[#071321] text-white flex flex-col justify-center items-center p-4 sm:p-6 relative overflow-hidden">
@@ -259,8 +424,7 @@ export function AuthPage({
               <button
                 type="button"
                 onClick={() => {
-                  clearAuthError();
-                  setInfoMessage(null);
+                  resetFormMessages();
                   setPortalRole('freelancer');
                 }}
                 className={`relative flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
@@ -276,8 +440,7 @@ export function AuthPage({
               <button
                 type="button"
                 onClick={() => {
-                  clearAuthError();
-                  setInfoMessage(null);
+                  resetFormMessages();
                   setPortalRole('client');
                 }}
                 className={`relative flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
@@ -404,6 +567,8 @@ export function AuthPage({
 
               <button
                 type="button"
+                aria-expanded={showOAuthGuide}
+                aria-controls="oauth-setup-guide"
                 onClick={() => setShowOAuthGuide((prev) => !prev)}
                 className="w-full text-center text-[11px] text-[#AAB9CC] hover:text-[#42DDF2] transition-colors py-0.5 cursor-pointer flex items-center justify-center gap-1.5"
               >
@@ -416,7 +581,10 @@ export function AuthPage({
               </button>
 
               {showOAuthGuide && (
-                <div className="rounded-xl bg-[#0B1A2C] border border-[#42DDF2]/30 p-3.5 space-y-3 text-xs">
+                <div
+                  id="oauth-setup-guide"
+                  className="rounded-xl bg-[#0B1A2C] border border-[#42DDF2]/30 p-3.5 space-y-3 text-xs"
+                >
                   <div className="flex items-center justify-between text-white font-medium">
                     <span className="flex items-center gap-1.5 text-[#42DDF2]">
                       <ShieldCheck className="w-3.5 h-3.5" />
@@ -555,21 +723,74 @@ export function AuthPage({
           )}
 
           {!supabaseConfigured && (
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 leading-relaxed">
+            <div
+              role="status"
+              className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 leading-relaxed"
+            >
               Supabase environment variables (<code className="text-white">VITE_SUPABASE_URL</code>{' '}
               and <code className="text-white">VITE_SUPABASE_ANON_KEY</code>) are not configured yet.
             </div>
           )}
 
-          {authError && (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300 leading-relaxed">
-              {authError}
+          {displayedError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300 leading-relaxed space-y-2"
+            >
+              <p>{displayedError}</p>
+              {(showResendShortcut || showResetShortcut) && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {showResendShortcut && (
+                    <button
+                      type="button"
+                      disabled={submitting || resendCooldownSeconds > 0}
+                      onClick={async () => {
+                        const emailErr = validateEmailAddress(email);
+                        if (emailErr) {
+                          setLocalError('Enter your email address below first, then click Resend verification email.');
+                          return;
+                        }
+                        setSubmitting(true);
+                        setLocalError(null);
+                        try {
+                          await resendVerificationEmail(email);
+                        } catch {
+                          // surfaced via authError
+                        } finally {
+                          setSubmitting(false);
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-[#42DDF2] hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {resendCooldownSeconds > 0
+                        ? `Resend verification email (${resendCooldownSeconds}s)`
+                        : 'Resend verification email'}
+                    </button>
+                  )}
+                  {showResetShortcut && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetFormMessages();
+                        setMode('reset');
+                      }}
+                      className="text-[11px] font-semibold text-white/90 hover:text-[#42DDF2] hover:underline cursor-pointer"
+                    >
+                      Reset password instead
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
-          {infoMessage && (
-            <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] leading-relaxed">
-              {infoMessage}
+          {displayedNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] leading-relaxed"
+            >
+              {displayedNotice}
             </div>
           )}
 
@@ -633,14 +854,17 @@ export function AuthPage({
 
             <button
               type="submit"
-              disabled={submitting}
-              className="cf-cyan-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              disabled={submitting || (mode === 'reset' && resetCooldownSeconds > 0)}
+              className="cf-cyan-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
                 {mode === 'login' && `Sign In as ${isClient ? 'Client' : 'Freelancer'}`}
                 {mode === 'register' && `Create ${isClient ? 'Client' : 'Freelancer'} Account`}
-                {mode === 'reset' && 'Send Reset Link'}
+                {mode === 'reset' &&
+                  (resetCooldownSeconds > 0
+                    ? `Send Reset Link (${resetCooldownSeconds}s)`
+                    : 'Send Reset Link')}
               </span>
             </button>
           </form>
@@ -651,8 +875,7 @@ export function AuthPage({
                 <button
                   type="button"
                   onClick={() => {
-                    clearAuthError();
-                    setInfoMessage(null);
+                    resetFormMessages();
                     setMode('register');
                   }}
                   className="hover:text-white transition-colors cursor-pointer"
@@ -662,8 +885,7 @@ export function AuthPage({
                 <button
                   type="button"
                   onClick={() => {
-                    clearAuthError();
-                    setInfoMessage(null);
+                    resetFormMessages();
                     setMode('reset');
                   }}
                   className="hover:text-[#42DDF2] transition-colors cursor-pointer"
@@ -677,8 +899,7 @@ export function AuthPage({
               <button
                 type="button"
                 onClick={() => {
-                  clearAuthError();
-                  setInfoMessage(null);
+                  resetFormMessages();
                   setMode('login');
                 }}
                 className="hover:text-white transition-colors cursor-pointer"
@@ -691,8 +912,7 @@ export function AuthPage({
               <button
                 type="button"
                 onClick={() => {
-                  clearAuthError();
-                  setInfoMessage(null);
+                  resetFormMessages();
                   setMode('login');
                 }}
                 className="hover:text-white transition-colors cursor-pointer"

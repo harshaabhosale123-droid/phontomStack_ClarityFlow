@@ -16,9 +16,11 @@ import {
   Lock,
   Mail,
   Mic,
+  Plus,
   Save,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { ClarificationVoiceInterview } from './ClarificationVoiceInterview';
 import {
@@ -137,6 +139,7 @@ export function BriefWorkflowSteps({
   const [voiceInterviewOpen, setVoiceInterviewOpen] = useState(false);
   const [copyBriefState, setCopyBriefState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [deliverableError, setDeliverableError] = useState<string | null>(null);
+  const [newUnresolvedDecision, setNewUnresolvedDecision] = useState('');
 
   const sourceText = draftAnalysis.sourceText || analysis.originalClientRequest;
   const totalReqs = draftAnalysis.requirements.length;
@@ -1069,12 +1072,17 @@ export function BriefWorkflowSteps({
   const openQuestionsTotal = draftAnalysis.clarificationQuestions.filter(
     (q) => q.status !== 'ANSWERED' && !resolvedIds.includes(q.id),
   ).length;
+  const unresolvedDecisionsList = draftAnalysis.unresolvedDecisions || [];
+  const nonEmptyUnresolvedDecisionsCount = unresolvedDecisionsList.filter(
+    (item) => item.trim().length > 0,
+  ).length;
   const unresolvedContradictions = contradictionCount - resolvedContradictionsCount;
   const hasUnresolvedItems =
     unverifiedCount > 0 ||
     mismatchCount > 0 ||
     unresolvedContradictions > 0 ||
-    unresolvedHighQuestions > 0;
+    unresolvedHighQuestions > 0 ||
+    nonEmptyUnresolvedDecisionsCount > 0;
 
   return (
     <div className="space-y-6">
@@ -1200,7 +1208,9 @@ export function BriefWorkflowSteps({
           </div>
           <p className="text-xs text-[#AAB9CC]">
             {hasUnresolvedItems
-              ? 'Resolve remaining blockers or unverified items before locking scope.'
+              ? nonEmptyUnresolvedDecisionsCount > 0
+                ? `${nonEmptyUnresolvedDecisionsCount} unresolved decision(s) remain explicitly marked open below.`
+                : 'Resolve remaining blockers or unverified items before locking scope.'
               : 'No unresolved contradictions or high-priority blockers.'}
           </p>
         </div>
@@ -1282,6 +1292,12 @@ export function BriefWorkflowSteps({
                 </button>
               </li>
             )}
+            {nonEmptyUnresolvedDecisionsCount > 0 && (
+              <li>
+                {nonEmptyUnresolvedDecisionsCount} unresolved project decision(s) remain explicitly
+                marked open in the brief below.
+              </li>
+            )}
           </ul>
         </div>
       )}
@@ -1324,6 +1340,96 @@ export function BriefWorkflowSteps({
             {draftAnalysis.projectOverview.supportingEvidence}&rdquo;
           </p>
         )}
+      </div>
+
+      {/* Explicit Unresolved Decisions Editor */}
+      <div className="cf-card rounded-2xl p-6 space-y-3 border border-amber-400/20">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-semibold text-white">
+              Unresolved Decisions ({nonEmptyUnresolvedDecisionsCount})
+            </h4>
+            <p className="text-xs text-[#AAB9CC] mt-0.5">
+              Items without a client decision stay explicitly marked unresolved in the saved brief,
+              copied text, and exported PDF.
+            </p>
+          </div>
+          {nonEmptyUnresolvedDecisionsCount > 0 && (
+            <StatusTag label="EXPLICITLY UNRESOLVED" tone="amber" />
+          )}
+        </div>
+
+        {unresolvedDecisionsList.length === 0 ? (
+          <p className="text-xs text-[#AAB9CC]">
+            No unresolved decisions listed. Add one below if a scope, budget, or launch decision is
+            still waiting on client confirmation.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {unresolvedDecisionsList.map((decision, idx) => (
+              <li key={`unresolved-${idx}`} className="flex items-center gap-2">
+                <StatusTag label="UNRESOLVED" tone="amber" />
+                <input
+                  type="text"
+                  aria-label={`Unresolved decision ${idx + 1}`}
+                  value={decision}
+                  onChange={(e) => {
+                    const next = [...unresolvedDecisionsList];
+                    next[idx] = e.target.value;
+                    onChangeDraftAnalysis({
+                      ...draftAnalysis,
+                      unresolvedDecisions: next,
+                    });
+                  }}
+                  maxLength={500}
+                  className="cf-glass-input flex-1 rounded-xl px-3 py-2 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  aria-label={`Remove unresolved decision ${idx + 1}`}
+                  onClick={() => {
+                    const next = unresolvedDecisionsList.filter((_, i) => i !== idx);
+                    onChangeDraftAnalysis({
+                      ...draftAnalysis,
+                      unresolvedDecisions: next,
+                    });
+                  }}
+                  className="cf-glass-btn p-2 rounded-lg text-rose-300 hover:text-rose-200 cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="flex flex-col sm:flex-row gap-2 pt-1">
+          <input
+            type="text"
+            aria-label="Add unresolved decision"
+            value={newUnresolvedDecision}
+            onChange={(e) => setNewUnresolvedDecision(e.target.value)}
+            maxLength={500}
+            placeholder="Add an unresolved decision (e.g. Confirm payment gateway provider)"
+            className="cf-glass-input flex-1 rounded-xl px-3.5 py-2 text-xs text-white"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const trimmed = newUnresolvedDecision.trim();
+              if (!trimmed) return;
+              onChangeDraftAnalysis({
+                ...draftAnalysis,
+                unresolvedDecisions: [...unresolvedDecisionsList, trimmed],
+              });
+              setNewUnresolvedDecision('');
+            }}
+            className="cf-glass-btn inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-semibold text-[#42DDF2] cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Unresolved Decision</span>
+          </button>
+        </div>
       </div>
 
       {/* Confirmed Scope Summary & Deliverables */}

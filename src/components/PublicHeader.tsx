@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Menu, PlusCircle, X } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { ScrollProgressBar } from './ScrollAnimations';
@@ -30,6 +30,17 @@ export function PublicHeader({
   activeNav = 'home',
 }: PublicHeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
 
   const handleDashboard = () => {
     setMobileOpen(false);

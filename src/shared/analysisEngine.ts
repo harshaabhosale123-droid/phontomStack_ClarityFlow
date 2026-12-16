@@ -1309,21 +1309,26 @@ export function sanitizePartialAiAnalysis(
       };
     });
 
-  const validMissingCategories = new Set([
-    'Budget',
-    'Timeline',
-    'Target Audience',
-    'Platform',
-    'Integrations',
-    'Design/Content',
-    'Success Criteria',
-    'Other',
+  const missingCategoryMap = new Map<string, MissingInfoItem['category']>([
+    ['project goals', 'Project goals'],
+    ['target audience', 'Target audience'],
+    ['features', 'Features'],
+    ['budget', 'Budget'],
+    ['timeline', 'Timeline'],
+    ['platform', 'Platform'],
+    ['technical requirements', 'Technical requirements'],
+    ['design expectations', 'Design expectations'],
+    ['design/content', 'Design expectations'],
+    ['integrations', 'Integrations'],
+    ['acceptance criteria', 'Acceptance criteria'],
+    ['success criteria', 'Acceptance criteria'],
+    ['other', 'Technical requirements'],
   ]);
   const missingInformation = asArray(obj.missingInformation)
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
     .map((item) => {
-      const cat = asString(item.category, 'Other');
-      const category = (validMissingCategories.has(cat) ? cat : 'Other') as MissingInfoItem['category'];
+      const cat = asString(item.category, 'Technical requirements').trim().toLowerCase();
+      const category = missingCategoryMap.get(cat) ?? 'Technical requirements';
       return {
         category,
         description: asString(item.description, 'Missing project detail'),

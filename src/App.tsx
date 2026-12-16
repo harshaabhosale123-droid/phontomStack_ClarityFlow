@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, Inbox, Loader2, Mail } from 'lucide-react';
+import { Bell, CheckCircle2, Inbox, Loader2, Mail, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkspaceShell, type WorkspaceSection } from './components/WorkspaceShell';
@@ -73,8 +73,19 @@ type PublicContentRoute =
   | { kind: 'blog'; slug: string }
   | { kind: 'style-guide' };
 
-function ClarityFlowAppContent() {
-  const { user, profile, authReady, emailVerified, logout } = useAuth();
+export function ClarityFlowAppContent() {
+  const {
+    user,
+    profile,
+    authReady,
+    emailVerified,
+    passwordRecoveryActive,
+    authCallbackRouteTarget,
+    consumeAuthCallbackRouteTarget,
+    authNotice,
+    clearAuthNotice,
+    logout,
+  } = useAuth();
 
   const [route, setRoute] = useState<TopRoute>(() =>
     window.location.hash === '#workspace' ? 'workspace' : 'landing',
@@ -173,7 +184,26 @@ function ClarityFlowAppContent() {
   }, [user, emailVerified, isClientPortal]);
 
   useEffect(() => {
-    if (authReady && isAuthenticatedAndVerified) {
+    if (!authReady) return;
+    const callbackTarget = consumeAuthCallbackRouteTarget();
+    if (passwordRecoveryActive || callbackTarget === 'auth') {
+      setRoute('auth');
+      return;
+    }
+    if (callbackTarget === 'workspace' && isAuthenticatedAndVerified) {
+      setRoute('workspace');
+      window.location.hash = 'workspace';
+    }
+  }, [
+    authReady,
+    authCallbackRouteTarget,
+    consumeAuthCallbackRouteTarget,
+    isAuthenticatedAndVerified,
+    passwordRecoveryActive,
+  ]);
+
+  useEffect(() => {
+    if (authReady && isAuthenticatedAndVerified && !passwordRecoveryActive) {
       if (!isClientPortal) {
         void loadWorkspaceData();
       }
@@ -183,15 +213,30 @@ function ClarityFlowAppContent() {
         window.location.hash = 'workspace';
       }
     }
-  }, [authReady, isAuthenticatedAndVerified, isClientPortal, loadWorkspaceData, route]);
+  }, [
+    authReady,
+    isAuthenticatedAndVerified,
+    isClientPortal,
+    loadWorkspaceData,
+    passwordRecoveryActive,
+    route,
+  ]);
 
   useEffect(() => {
-    if (!authReady || !isAuthenticatedAndVerified || isClientPortal) return;
+    if (!authReady || !isAuthenticatedAndVerified || isClientPortal || passwordRecoveryActive) {
+      return;
+    }
     const timer = window.setInterval(() => {
       void loadRequestDispatchFeed();
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [authReady, isAuthenticatedAndVerified, isClientPortal, loadRequestDispatchFeed]);
+  }, [
+    authReady,
+    isAuthenticatedAndVerified,
+    isClientPortal,
+    loadRequestDispatchFeed,
+    passwordRecoveryActive,
+  ]);
 
   const navigatePublicHome = (sectionId?: string) => {
     setRoute('landing');
@@ -210,7 +255,7 @@ function ClarityFlowAppContent() {
       setActiveSection(targetSection);
       setDetailProjectId(null);
     }
-    if (isAuthenticatedAndVerified) {
+    if (isAuthenticatedAndVerified && !passwordRecoveryActive) {
       setRoute('workspace');
       window.location.hash = 'workspace';
     } else {
@@ -227,6 +272,10 @@ function ClarityFlowAppContent() {
         </div>
       </div>
     );
+  }
+
+  if (passwordRecoveryActive) {
+    return <AuthPage onBackToLanding={() => navigatePublicHome('home')} />;
   }
 
   if (route === 'landing') {
@@ -300,7 +349,7 @@ function ClarityFlowAppContent() {
     );
   }
 
-  if (!isAuthenticatedAndVerified || route === 'auth') {
+  if (!isAuthenticatedAndVerified || passwordRecoveryActive || route === 'auth') {
     const authTargetNames: Partial<Record<WorkspaceSection, string>> = {
       overview: 'Dashboard',
       'new-analysis': 'Create New Brief',
@@ -439,8 +488,32 @@ function ClarityFlowAppContent() {
         </div>
       }
     >
+      {authNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-6 rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{authNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearAuthNotice}
+            aria-label="Dismiss notification"
+            className="text-[#AAB9CC] hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {dataError && (
-        <div className="mb-6 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300">
+        <div
+          role="alert"
+          className="mb-6 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300"
+        >
           {dataError}
         </div>
       )}

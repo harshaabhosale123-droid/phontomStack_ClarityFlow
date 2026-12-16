@@ -516,6 +516,8 @@ export function ClarificationVoiceInterview({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-expanded={showVoiceSettings}
+            aria-controls="voice-settings-panel"
             onClick={() => setShowVoiceSettings((prev) => !prev)}
             className="cf-glass-btn inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
           >
@@ -545,7 +547,10 @@ export function ClarificationVoiceInterview({
 
       {/* Voice Settings Drawer */}
       {showVoiceSettings && (
-        <div className="cf-card-secondary rounded-xl p-4 space-y-3 border border-white/10">
+        <div
+          id="voice-settings-panel"
+          className="cf-card-secondary rounded-xl p-4 space-y-3 border border-white/10"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h5 className="text-xs font-semibold text-white">Voice Settings</h5>
             <span className="text-[11px] text-[#AAB9CC]">
@@ -872,6 +877,7 @@ export function ClarificationVoiceInterview({
                 <span className="text-[#AAB9CC]">Client direction:</span>
                 <button
                   type="button"
+                  aria-pressed={contradictionChoice === 'A'}
                   onClick={() => {
                     setContradictionChoice('A');
                     if (!transcriptDraft.trim()) {
@@ -888,6 +894,7 @@ export function ClarificationVoiceInterview({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={contradictionChoice === 'B'}
                   onClick={() => {
                     setContradictionChoice('B');
                     if (!transcriptDraft.trim()) {
@@ -904,6 +911,7 @@ export function ClarificationVoiceInterview({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={contradictionChoice === 'CUSTOM'}
                   onClick={() => setContradictionChoice('CUSTOM')}
                   className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
                     contradictionChoice === 'CUSTOM'

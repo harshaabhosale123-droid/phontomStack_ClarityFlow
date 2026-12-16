@@ -132,6 +132,12 @@
 
       if (error || errorDesc) {
         var errMsg = errorDesc || error || 'Authentication failed';
+
+        if (!window.opener) {
+          window.location.replace('/' + search + hash);
+          return;
+        }
+
         spinnerEl.style.display = 'none';
         titleEl.textContent = 'Sign-in Failed';
         titleEl.className = 'error-title';
@@ -148,22 +154,25 @@
           }));
         } catch(e) {}
 
-        if (window.opener) {
-          try {
-            window.opener.postMessage({
-              type: 'CLARITYFLOW_AUTH_ERROR',
-              error: errMsg
-            }, window.location.origin);
-          } catch(e) {}
-        }
+        try {
+          window.opener.postMessage({
+            type: 'CLARITYFLOW_AUTH_ERROR',
+            error: errMsg
+          }, window.location.origin);
+        } catch(e) {}
         return;
       }
 
-      var hasTokens = hashParams.has('access_token') || searchParams.has('code');
+      var hasTokens = hashParams.has('access_token') || searchParams.has('code') || searchParams.has('token_hash');
 
       if (hasTokens) {
         titleEl.textContent = 'Authentication Successful';
         messageEl.textContent = 'Session verified. Returning to ClarityFlow...';
+
+        if (!window.opener) {
+          window.location.replace('/' + search + hash);
+          return;
+        }
 
         try {
           localStorage.setItem('clarityflow_oauth_result', JSON.stringify({
@@ -174,15 +183,13 @@
           }));
         } catch(e) {}
 
-        if (window.opener) {
-          try {
-            window.opener.postMessage({
-              type: 'CLARITYFLOW_AUTH_SUCCESS',
-              hash: hash,
-              search: search
-            }, window.location.origin);
-          } catch(e) {}
-        }
+        try {
+          window.opener.postMessage({
+            type: 'CLARITYFLOW_AUTH_SUCCESS',
+            hash: hash,
+            search: search
+          }, window.location.origin);
+        } catch(e) {}
 
         setTimeout(function() {
           try {
@@ -191,8 +198,7 @@
         }, 300);
       } else {
         if (!window.opener) {
-          // Top-level direct navigation fallback
-          window.location.href = '/' + hash;
+          window.location.replace('/' + (hash.indexOf('#') === 0 ? hash : ''));
         } else {
           messageEl.textContent = 'Finalizing authorization state...';
           setTimeout(function() {

@@ -92,19 +92,33 @@ export function ProjectBriefsView({
   const activeScopeVersion =
     projectScopeVersions.find((v) => v.approvalStatus === 'approved') || null;
 
-  const [draftAnalysis, setDraftAnalysis] = useState<StructuredAnalysis | null>(null);
-  const [internalNotes, setInternalNotes] = useState('');
-  const [resolvedIds, setResolvedIds] = useState<string[]>([]);
+  const [draftAnalysis, setDraftAnalysis] = useState<StructuredAnalysis | null>(() =>
+    activeAnalysis ? structuredClone(activeAnalysis.structuredAnalysis) : null,
+  );
+  const [internalNotes, setInternalNotes] = useState(
+    () => activeAnalysis?.internalNotes || '',
+  );
+  const [resolvedIds, setResolvedIds] = useState<string[]>(
+    () => activeAnalysis?.resolvedQuestionIds || [],
+  );
   const [includeNotesInPdf, setIncludeNotesInPdf] = useState(false);
 
-  const [selectedScopeReqIds, setSelectedScopeReqIds] = useState<string[]>([]);
+  const [selectedScopeReqIds, setSelectedScopeReqIds] = useState<string[]>(() =>
+    activeAnalysis
+      ? activeAnalysis.structuredAnalysis.requirements
+          .filter((r) => r.classification === 'CONFIRMED' && !r.isConditional)
+          .map((r) => r.id)
+      : [],
+  );
   const [scopeNotes, setScopeNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [lockingScope, setLockingScope] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [currentStep, setCurrentStep] = useState<BriefWorkflowStepId>(2);
+  const [currentStep, setCurrentStep] = useState<BriefWorkflowStepId>(() =>
+    activeAnalysis ? (activeScopeVersion ? 5 : 2) : 1,
+  );
   const [confirmedSteps, setConfirmedSteps] = useState<BriefWorkflowStepId[]>([]);
 
   React.useEffect(() => {

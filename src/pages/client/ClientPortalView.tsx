@@ -16,6 +16,7 @@ import {
   Send,
   Sparkles,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BrandMark } from '../../components/BrandMark';
@@ -51,7 +52,15 @@ export function ClientPortalView({
 }: {
   onBackHome: () => void;
 }) {
-  const { user, profile, saveProfileSettings, switchPortalRole, logout } = useAuth();
+  const {
+    user,
+    profile,
+    authNotice,
+    clearAuthNotice,
+    saveProfileSettings,
+    switchPortalRole,
+    logout,
+  } = useAuth();
 
   const [tab, setTab] = useState<ClientTab>('send-request');
   const [sharedBriefs, setSharedBriefs] = useState<SharedBriefRecord[]>([]);
@@ -446,30 +455,34 @@ export function ClientPortalView({
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void switchPortalRole('freelancer')}
-            className="cf-glass-btn hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-white cursor-pointer"
+            aria-label="Switch to Freelancer Mode"
+            className="cf-glass-btn inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-medium text-white cursor-pointer whitespace-nowrap"
           >
-            <ArrowRightLeft className="w-3.5 h-3.5 text-[#42DDF2]" />
-            <span>Freelancer Mode</span>
+            <ArrowRightLeft className="w-3.5 h-3.5 text-[#42DDF2] shrink-0" />
+            <span className="sm:hidden">Freelancer</span>
+            <span className="hidden sm:inline">Freelancer Mode</span>
           </button>
           <button
             type="button"
             onClick={onBackHome}
-            className="cf-glass-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-[#AAB9CC] hover:text-white cursor-pointer"
+            aria-label="Back to Home"
+            className="cf-glass-btn inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-medium text-[#AAB9CC] hover:text-white cursor-pointer"
           >
-            <Home className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Home</span>
+            <Home className="w-3.5 h-3.5 shrink-0" />
+            <span className="sr-only sm:not-sr-only">Home</span>
           </button>
           <button
             type="button"
             onClick={() => void logout()}
-            className="cf-glass-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-[#AAB9CC] hover:text-rose-300 cursor-pointer"
+            aria-label="Sign out"
+            className="cf-glass-btn inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-medium text-[#AAB9CC] hover:text-rose-300 cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sign out</span>
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            <span className="sr-only sm:not-sr-only">Sign out</span>
           </button>
         </div>
       </header>
@@ -518,7 +531,11 @@ export function ClientPortalView({
         </motion.div>
 
         {/* Client Navigation Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div
+          role="tablist"
+          aria-label="Client portal sections"
+          className="flex items-center gap-2 overflow-x-auto pb-1"
+        >
           {(
             [
               ['send-request', `Send Request to AI (${dispatchedRequests.length})`, Send],
@@ -533,8 +550,10 @@ export function ClientPortalView({
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setTab(id)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-2 min-h-[40px] px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   active
                     ? 'bg-[#A18BFF]/20 text-white border border-[#A18BFF]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
                     : 'cf-glass-btn text-[#AAB9CC] hover:text-white'
@@ -547,13 +566,40 @@ export function ClientPortalView({
           })}
         </div>
 
+        {authNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{authNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={clearAuthNotice}
+              aria-label="Dismiss notification"
+              className="text-[#AAB9CC] hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         {(error || (tab === 'send-request' && marketplaceError)) && (
-          <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300">
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300"
+          >
             {error || marketplaceError}
           </div>
         )}
         {notice && (
-          <div className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] flex items-center gap-2">
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl bg-[#42DDF2]/10 border border-[#42DDF2]/30 px-4 py-3 text-xs text-[#42DDF2] flex items-center gap-2"
+          >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{notice}</span>
           </div>
@@ -589,10 +635,11 @@ export function ClientPortalView({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs text-[#AAB9CC] mb-1">
+                      <label htmlFor="cp-project-title" className="block text-xs text-[#AAB9CC] mb-1">
                         Project Title (optional — AI can generate)
                       </label>
                       <input
+                        id="cp-project-title"
                         type="text"
                         maxLength={160}
                         value={reqProjectTitle}
@@ -602,10 +649,11 @@ export function ClientPortalView({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#AAB9CC] mb-1">
+                      <label htmlFor="cp-company" className="block text-xs text-[#AAB9CC] mb-1">
                         Company / Brand (optional)
                       </label>
                       <input
+                        id="cp-company"
                         type="text"
                         maxLength={120}
                         value={companyName}
@@ -615,10 +663,11 @@ export function ClientPortalView({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#AAB9CC] mb-1">
+                      <label htmlFor="cp-budget" className="block text-xs text-[#AAB9CC] mb-1">
                         Estimated Budget (optional)
                       </label>
                       <input
+                        id="cp-budget"
                         type="text"
                         maxLength={120}
                         value={reqBudgetHint}
@@ -628,10 +677,11 @@ export function ClientPortalView({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#AAB9CC] mb-1">
+                      <label htmlFor="cp-timeline" className="block text-xs text-[#AAB9CC] mb-1">
                         Target Timeline (optional)
                       </label>
                       <input
+                        id="cp-timeline"
                         type="text"
                         maxLength={120}
                         value={reqTimelineHint}
@@ -643,10 +693,11 @@ export function ClientPortalView({
                   </div>
 
                   <div>
-                    <label className="block text-xs text-[#AAB9CC] mb-1">
+                    <label htmlFor="cp-raw-request" className="block text-xs text-[#AAB9CC] mb-1">
                       Your Raw Project Request *
                     </label>
                     <textarea
+                      id="cp-raw-request"
                       rows={5}
                       maxLength={25000}
                       value={reqRawText}
@@ -687,10 +738,14 @@ export function ClientPortalView({
                   <div className="cf-card rounded-2xl p-6 space-y-5 border border-[#42DDF2]/35">
                     <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-white/10">
                       <div className="space-y-1 flex-1 min-w-[220px]">
-                        <div className="text-[11px] font-mono-data text-[#42DDF2]">
+                        <label
+                          htmlFor="cp-dispatch-title"
+                          className="block text-[11px] font-mono-data text-[#42DDF2]"
+                        >
                           AI CLARIFIED BRIEF PREVIEW · {clarification.targetCategory.toUpperCase()}
-                        </div>
+                        </label>
                         <input
+                          id="cp-dispatch-title"
                           type="text"
                           maxLength={160}
                           value={dispatchTitle}
@@ -780,13 +835,16 @@ export function ClientPortalView({
                               className="cf-card-secondary rounded-xl p-3.5 space-y-2 text-xs"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-medium text-white">{q.questionText}</span>
+                                <label htmlFor={`cp-dispatch-q-${q.id}`} className="font-medium text-white">
+                                  {q.questionText}
+                                </label>
                                 <StatusTag
                                   label={q.priority}
                                   tone={q.priority === 'HIGH' ? 'rose' : 'cyan'}
                                 />
                               </div>
                               <input
+                                id={`cp-dispatch-q-${q.id}`}
                                 type="text"
                                 maxLength={1000}
                                 value={dispatchAnswers[q.id] || ''}
@@ -1097,13 +1155,16 @@ export function ClientPortalView({
                               className="cf-card-secondary rounded-xl p-4 space-y-2 text-xs"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-white">{q.questionText}</span>
+                                <label htmlFor={`cp-brief-q-${q.id}`} className="font-semibold text-white">
+                                  {q.questionText}
+                                </label>
                                 <StatusTag
                                   label={q.priority}
                                   tone={q.priority === 'HIGH' ? 'rose' : 'cyan'}
                                 />
                               </div>
                               <input
+                                id={`cp-brief-q-${q.id}`}
                                 type="text"
                                 maxLength={1000}
                                 value={answerMap[q.id] || ''}
@@ -1119,10 +1180,11 @@ export function ClientPortalView({
                       )}
 
                       <div>
-                        <label className="block text-xs text-[#AAB9CC] mb-1.5">
+                        <label htmlFor="cp-brief-feedback" className="block text-xs text-[#AAB9CC] mb-1.5">
                           Additional Client Notes or Requested Adjustments
                         </label>
                         <textarea
+                          id="cp-brief-feedback"
                           rows={3}
                           maxLength={4000}
                           value={feedbackText}
@@ -1262,8 +1324,11 @@ export function ClientPortalView({
                 ) : (
                   <>
                     <div>
-                      <label className="block text-xs text-[#AAB9CC] mb-1">Project Thread</label>
+                      <label htmlFor="cp-reply-share" className="block text-xs text-[#AAB9CC] mb-1">
+                        Project Thread
+                      </label>
                       <select
+                        id="cp-reply-share"
                         value={replyShareId || sharedBriefs[0]?.shareId || ''}
                         onChange={(e) => setReplyShareId(e.target.value)}
                         className="cf-glass-input w-full rounded-xl px-3.5 py-2 text-xs text-white"
@@ -1277,8 +1342,11 @@ export function ClientPortalView({
                     </div>
 
                     <div>
-                      <label className="block text-xs text-[#AAB9CC] mb-1">Subject *</label>
+                      <label htmlFor="cp-reply-subject" className="block text-xs text-[#AAB9CC] mb-1">
+                        Subject *
+                      </label>
                       <input
+                        id="cp-reply-subject"
                         type="text"
                         required
                         maxLength={200}
@@ -1290,8 +1358,11 @@ export function ClientPortalView({
                     </div>
 
                     <div>
-                      <label className="block text-xs text-[#AAB9CC] mb-1">Message *</label>
+                      <label htmlFor="cp-reply-body" className="block text-xs text-[#AAB9CC] mb-1">
+                        Message *
+                      </label>
                       <textarea
+                        id="cp-reply-body"
                         rows={7}
                         required
                         maxLength={8000}
@@ -1412,8 +1483,11 @@ export function ClientPortalView({
               <h2 className="text-base font-semibold text-white">Client Account Profile</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Your Name *</label>
+                  <label htmlFor="cp-profile-name" className="block text-xs text-[#AAB9CC] mb-1">
+                    Your Name *
+                  </label>
                   <input
+                    id="cp-profile-name"
                     type="text"
                     required
                     maxLength={120}
@@ -1423,8 +1497,11 @@ export function ClientPortalView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Verified Email</label>
+                  <label htmlFor="cp-profile-email" className="block text-xs text-[#AAB9CC] mb-1">
+                    Verified Email
+                  </label>
                   <input
+                    id="cp-profile-email"
                     type="email"
                     disabled
                     value={clientEmail}
@@ -1432,8 +1509,11 @@ export function ClientPortalView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Company / Organization</label>
+                  <label htmlFor="cp-profile-company" className="block text-xs text-[#AAB9CC] mb-1">
+                    Company / Organization
+                  </label>
                   <input
+                    id="cp-profile-company"
                     type="text"
                     maxLength={120}
                     value={companyName}
@@ -1443,8 +1523,11 @@ export function ClientPortalView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#AAB9CC] mb-1">Timezone / Location</label>
+                  <label htmlFor="cp-profile-location" className="block text-xs text-[#AAB9CC] mb-1">
+                    Timezone / Location
+                  </label>
                   <input
+                    id="cp-profile-location"
                     type="text"
                     maxLength={120}
                     value={location}

@@ -109,6 +109,7 @@ export function buildProjectBriefPdfExportData(options: {
 }): {
   contradictions: ProjectBriefPdfBullet[];
   clarificationQuestions: ProjectBriefPdfBullet[];
+  unresolvedDecisions: string[];
 } {
   const { analysis } = options;
   const sa = analysis.structuredAnalysis;
@@ -150,7 +151,11 @@ export function buildProjectBriefPdfExportData(options: {
     };
   });
 
-  return { contradictions, clarificationQuestions };
+  const unresolvedDecisions = (sa.unresolvedDecisions || [])
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+
+  return { contradictions, clarificationQuestions, unresolvedDecisions };
 }
 
 export function exportProjectBriefPdf(options: {
@@ -207,11 +212,18 @@ export function exportProjectBriefPdf(options: {
   }
 
   pdf.addSectionTitle('4. Missing Information');
-  if (sa.missingInformation.length === 0 && missing.length === 0) {
-    pdf.addParagraph('No missing information categories identified.', true);
+  if (
+    sa.missingInformation.length === 0 &&
+    missing.length === 0 &&
+    exportData.unresolvedDecisions.length === 0
+  ) {
+    pdf.addParagraph('No missing information categories or unresolved decisions identified.', true);
   } else {
     sa.missingInformation.forEach((m) => pdf.addBullet(m.category, `${m.description} (${m.whyItMatters})`));
     missing.forEach((r) => pdf.addBullet(`[${r.id}] ${r.description}`, r.explanation));
+    exportData.unresolvedDecisions.forEach((decision) =>
+      pdf.addBullet('[UNRESOLVED DECISION]', decision),
+    );
   }
 
   pdf.addSectionTitle('5. Detected Contradictions');
@@ -319,13 +331,20 @@ export function formatProjectBriefAsText(options: {
   }
 
   lines.push('', '## 4. Missing Information');
-  if (sa.missingInformation.length === 0 && missing.length === 0) {
-    lines.push('- No missing information categories identified.');
+  if (
+    sa.missingInformation.length === 0 &&
+    missing.length === 0 &&
+    exportData.unresolvedDecisions.length === 0
+  ) {
+    lines.push('- No missing information categories or unresolved decisions identified.');
   } else {
     sa.missingInformation.forEach((m) =>
       lines.push(`- ${m.category}: ${m.description} (${m.whyItMatters})`),
     );
     missing.forEach((r) => lines.push(`- [${r.id}] [MISSING] ${r.description} — ${r.explanation}`));
+    exportData.unresolvedDecisions.forEach((decision) =>
+      lines.push(`- [UNRESOLVED DECISION] ${decision}`),
+    );
   }
 
   lines.push('', '## 5. Detected Contradictions');
