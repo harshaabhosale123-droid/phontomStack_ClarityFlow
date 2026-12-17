@@ -3,9 +3,10 @@ import path from 'node:path';
 import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { interactionsCreateMock, constructorOptionsSpy } = vi.hoisted(() => ({
+const { interactionsCreateMock, constructorOptionsSpy, supabaseGetUserMock } = vi.hoisted(() => ({
   interactionsCreateMock: vi.fn(),
   constructorOptionsSpy: vi.fn(),
+  supabaseGetUserMock: vi.fn(),
 }));
 
 vi.mock('@google/genai', () => {
@@ -31,8 +32,19 @@ vi.mock('@google/genai', () => {
   };
 });
 
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    auth: {
+      getUser: supabaseGetUserMock,
+    },
+  }),
+}));
+
+import * as analysisEngine from '../src/shared/analysisEngine.ts';
+import { RawAnalysisSchema } from '../src/shared/schemas.ts';
 import { createApp } from '../server.ts';
 import {
+  GeminiResponseProcessingError,
   analyzeProjectBrief,
   clarifyClientRequestWithAi,
   draftCoordinationEmail,
@@ -671,6 +683,368 @@ describe('ClarityFlow AI Integration & Timeout Reliability', () => {
       const serializedLogs = loggedLines.join('\n');
       expect(serializedLogs).not.toContain('AIzaSyTEST');
       expect(serializedLogs).not.toContain(sensitiveClientText);
+    } finally {
+      logSpy.mockRestore();
+      if (server) {
+        await new Promise<void>((resolve) => server!.close(() => resolve()));
+      }
+    }
+  });
+
+  it('handles all analyzeProjectBrief response-processing failure stages with typed 422 errors, no retries, and safe logs', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaSyTEST_PROCESSING_SECRET_KEY_456';
+    process.env.GEMINI_MODEL = 'gemini-4-hydrogen';
+    const sensitiveBrief = 'CONFIDENTIAL_CLIENT_BRIEF_TEXT_PAYMENTS_9911';
+    const loggedLines: string[] = [];
+    const logSpy = vi.spyOn(console, 'error').mockImplementation((msg: unknown) => {
+      loggedLines.push(String(msg));
+    });
+
+    try {
+      // 1. Empty model response
+      interactionsCreateMock.mockResolvedValueOnce({ output_text: '   ' });
+      await expect(
+        analyzeProjectBrief(sensitiveBrief, 'Secret Project', {
+          correlationId: 'proc-empty',
+          route: '/api/ai/analyze-brief',
+        }),
+      ).rejects.toMatchObject({
+        name: 'GeminiResponseProcessingError',
+        statusCode: 422,
+        category: 'empty_response',
+        processingStage: 'extract_text',
+        errorSource: 'response_processing',
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(1);
+
+      // 2. Malformed JSON (must not retry)
+      interactionsCreateMock.mockReset();
+      interactionsCreateMock.mockResolvedValueOnce({
+        output_text: `{"projectOverview":{"summary":"broken ${sensitiveBrief}"`,
+      });
+      await expect(
+        analyzeProjectBrief(sensitiveBrief, 'Secret Project', {
+          correlationId: 'proc-malformed',
+          route: '/api/ai/analyze-brief',
+        }),
+      ).rejects.toMatchObject({
+        name: 'GeminiResponseProcessingError',
+        statusCode: 422,
+        category: 'malformed_json',
+        processingStage: 'parse_json',
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(1);
+
+      // 3. Unexpected response structure (non-object JSON like array or primitive)
+      interactionsCreateMock.mockReset();
+      interactionsCreateMock.mockResolvedValueOnce({
+        output_text: JSON.stringify(['unexpected', 'array', sensitiveBrief]),
+      });
+      await expect(
+        analyzeProjectBrief(sensitiveBrief, 'Secret Project', {
+          correlationId: 'proc-structure',
+          route: '/api/ai/analyze-brief',
+        }),
+      ).rejects.toMatchObject({
+        name: 'GeminiResponseProcessingError',
+        statusCode: 422,
+        category: 'unexpected_response_structure',
+        processingStage: 'validate_schema',
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(1);
+
+      // 4. Partial analysis sanitization failure
+      interactionsCreateMock.mockReset();
+      const partialSpy = vi
+        .spyOn(analysisEngine, 'sanitizePartialAiAnalysis')
+        .mockImplementationOnce(() => {
+          throw new Error(`Partial sanitizer blew up on ${sensitiveBrief}`);
+        });
+      interactionsCreateMock.mockResolvedValueOnce({
+        output_text: JSON.stringify({ partialOnly: true }),
+      });
+      await expect(
+        analyzeProjectBrief(sensitiveBrief, 'Secret Project', {
+          correlationId: 'proc-partial',
+          route: '/api/ai/analyze-brief',
+        }),
+      ).rejects.toMatchObject({
+        name: 'GeminiResponseProcessingError',
+        statusCode: 422,
+        category: 'partial_sanitization_failed',
+        processingStage: 'sanitize_partial',
+      });
+      partialSpy.mockRestore();
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(1);
+
+      // 5. Evidence verification failure (real sanitizeAndVerifyAnalysis rejects duplicate REQ-1 IDs)
+      interactionsCreateMock.mockReset();
+      interactionsCreateMock.mockResolvedValueOnce({
+        output_text: JSON.stringify({
+          projectOverview: {
+            summary: 'Valid schema with duplicate requirement IDs.',
+            supportingEvidence: 'CONFIDENTIAL_CLIENT_BRIEF_TEXT_PAYMENTS_9911',
+          },
+          clientObjectives: [],
+          requirements: [
+            {
+              id: 'REQ-1',
+              description: 'First requirement',
+              classification: 'CONFIRMED',
+              evidenceQuotation: 'CONFIDENTIAL_CLIENT_BRIEF_TEXT_PAYMENTS_9911',
+              isConditional: false,
+              explanation: 'Explicit',
+            },
+            {
+              id: '   ',
+              description: 'Whitespace-only ID requirement',
+              classification: 'CONFIRMED',
+              evidenceQuotation: 'CONFIDENTIAL_CLIENT_BRIEF_TEXT_PAYMENTS_9911',
+              isConditional: false,
+              explanation: 'Whitespace ID triggers verify failure',
+            },
+          ],
+          missingInformation: [],
+          contradictions: [],
+          requestedDeliverables: [],
+          knownConstraints: [],
+          unresolvedDecisions: [],
+          clarificationQuestions: [],
+        }),
+      });
+      await expect(
+        analyzeProjectBrief(sensitiveBrief, 'Secret Project', {
+          correlationId: 'proc-verify',
+          route: '/api/ai/analyze-brief',
+        }),
+      ).rejects.toMatchObject({
+        name: 'GeminiResponseProcessingError',
+        statusCode: 422,
+        category: 'evidence_verification_failed',
+        processingStage: 'verify_analysis',
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(1);
+
+      // Verify all 5 structured gemini_response_processing_failure logs & zero secret/brief leakage
+      expect(loggedLines).toHaveLength(5);
+      const parsedLogs = loggedLines.map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(parsedLogs.map((l) => l.errorCategory)).toEqual([
+        'empty_response',
+        'malformed_json',
+        'unexpected_response_structure',
+        'partial_sanitization_failed',
+        'evidence_verification_failed',
+      ]);
+      for (const entry of parsedLogs) {
+        expect(entry).toMatchObject({
+          event: 'gemini_response_processing_failure',
+          route: '/api/ai/analyze-brief',
+          operation: 'analyzeProjectBrief',
+          model: 'gemini-4-hydrogen',
+          mappedStatus: 422,
+        });
+        expect(typeof entry.correlationId).toBe('string');
+        expect(typeof entry.processingStage).toBe('string');
+        expect(typeof entry.errorName).toBe('string');
+        expect(typeof entry.elapsedMs).toBe('number');
+      }
+
+      const serialized = loggedLines.join('\n');
+      expect(serialized).not.toContain('AIzaSyTEST_PROCESSING_SECRET_KEY_456');
+      expect(serialized).not.toContain(sensitiveBrief);
+      expect(serialized).not.toContain('Senior Requirements Analyst');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('serves /api/ai/analyze-brief distinguishing valid 200, processing 422, provider 503/429, and unexpected 500 errors', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaSyTEST_ROUTE_SECRET_789';
+    process.env.GEMINI_MODEL = 'gemini-4-hydrogen';
+
+    const sensitiveToken = 'header.payload.signature_SUPER_SECRET_JWT';
+    supabaseGetUserMock.mockResolvedValue({
+      data: {
+        user: {
+          id: 'user-123',
+          email: 'founder@clarityflow.cv',
+          email_confirmed_at: '2026-12-01T00:00:00Z',
+          user_metadata: { full_name: 'Alex Founder' },
+          app_metadata: { provider: 'email' },
+        },
+      },
+      error: null,
+    });
+
+    const loggedLines: string[] = [];
+    const logSpy = vi.spyOn(console, 'error').mockImplementation((msg: unknown) => {
+      loggedLines.push(String(msg));
+    });
+
+    const app = await createApp();
+    let server: Server | undefined;
+    let baseUrl = '';
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server?.address();
+        if (addr && typeof addr === 'object') {
+          baseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    const sampleBrief =
+      'We need a responsive five-page marketing website with a contact form for our studio.';
+
+    try {
+      // 1. Valid Gemini JSON response -> 200 OK
+      interactionsCreateMock.mockResolvedValueOnce({
+        output_text: JSON.stringify({
+          projectOverview: {
+            summary: 'Five-page responsive marketing website with contact form.',
+            supportingEvidence: 'responsive five-page marketing website with a contact form',
+          },
+          clientObjectives: [
+            {
+              text: 'Launch a responsive marketing website',
+              supportingEvidence: 'We need a responsive five-page marketing website',
+            },
+          ],
+          requirements: [
+            {
+              id: 'REQ-1',
+              description: 'Responsive five-page marketing website with contact form',
+              classification: 'CONFIRMED',
+              evidenceQuotation: 'responsive five-page marketing website with a contact form',
+              isConditional: false,
+              explanation: 'Explicitly requested.',
+            },
+          ],
+          missingInformation: [],
+          contradictions: [],
+          requestedDeliverables: [],
+          knownConstraints: [],
+          unresolvedDecisions: [],
+          clarificationQuestions: [],
+        }),
+      });
+
+      const okRes = await fetch(`${baseUrl}/api/ai/analyze-brief`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sensitiveToken}`,
+          'x-request-id': 'route-valid-200',
+        },
+        body: JSON.stringify({
+          projectName: 'Studio Site',
+          originalClientRequest: sampleBrief,
+        }),
+      });
+      expect(okRes.status).toBe(200);
+      const okJson = (await okRes.json()) as { analysis: { requirements: Array<{ id: string }> } };
+      expect(okJson.analysis.requirements[0]?.id).toBe('REQ-1');
+
+      // 2. Malformed JSON from Gemini -> 422 response_processing (NOT generic 502)
+      interactionsCreateMock.mockReset();
+      interactionsCreateMock.mockResolvedValueOnce({ output_text: '{not valid json' });
+      const malformedRes = await fetch(`${baseUrl}/api/ai/analyze-brief`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sensitiveToken}`,
+          'x-request-id': 'route-malformed-422',
+        },
+        body: JSON.stringify({ originalClientRequest: sampleBrief }),
+      });
+      expect(malformedRes.status).toBe(422);
+      const malformedBody = (await malformedRes.json()) as Record<string, unknown>;
+      expect(malformedBody).toMatchObject({
+        errorType: 'response_processing',
+        errorCategory: 'malformed_json',
+        processingStage: 'parse_json',
+        correlationId: 'route-malformed-422',
+      });
+      expect(GeminiResponseProcessingError).toBeDefined();
+
+      // 3. Upstream 503 preserves 503 & provider errorType (not converted to JSON parsing error)
+      interactionsCreateMock.mockReset();
+      const err503 = { name: 'ApiError', status: 503, message: 'Backend temporarily overloaded.' };
+      interactionsCreateMock
+        .mockRejectedValueOnce(err503)
+        .mockRejectedValueOnce(err503)
+        .mockRejectedValueOnce(err503);
+      const res503 = await fetch(`${baseUrl}/api/ai/analyze-brief`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sensitiveToken}`,
+          'x-request-id': 'route-upstream-503',
+        },
+        body: JSON.stringify({ originalClientRequest: sampleBrief }),
+      });
+      expect(res503.status).toBe(503);
+      expect(await res503.json()).toMatchObject({
+        errorType: 'provider',
+        errorCategory: 'upstream_unavailable',
+        correlationId: 'route-upstream-503',
+      });
+
+      // 4. Upstream 429 preserves 429 & provider errorType
+      interactionsCreateMock.mockReset();
+      const err429 = { name: 'ApiError', status: 429, message: 'Rate limit exceeded.' };
+      interactionsCreateMock
+        .mockRejectedValueOnce(err429)
+        .mockRejectedValueOnce(err429)
+        .mockRejectedValueOnce(err429);
+      const res429 = await fetch(`${baseUrl}/api/ai/analyze-brief`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sensitiveToken}`,
+          'x-request-id': 'route-upstream-429',
+        },
+        body: JSON.stringify({ originalClientRequest: sampleBrief }),
+      });
+      expect(res429.status).toBe(429);
+      expect(await res429.json()).toMatchObject({
+        errorType: 'provider',
+        errorCategory: 'rate_limited',
+        correlationId: 'route-upstream-429',
+      });
+
+      // 5. Unexpected server error (non-provider, non-response-processing) -> 500 unexpected_server_error
+      interactionsCreateMock.mockReset();
+      interactionsCreateMock.mockResolvedValueOnce({ output_text: '{}' });
+      const unexpectedSpy = vi
+        .spyOn(RawAnalysisSchema, 'safeParse')
+        .mockImplementationOnce(() => {
+          throw new Error(`Unexpected internal panic containing ${sampleBrief}`);
+        });
+      const res500 = await fetch(`${baseUrl}/api/ai/analyze-brief`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sensitiveToken}`,
+          'x-request-id': 'route-unexpected-500',
+        },
+        body: JSON.stringify({ originalClientRequest: sampleBrief }),
+      });
+      unexpectedSpy.mockRestore();
+      expect(res500.status).toBe(500);
+      const body500 = (await res500.json()) as Record<string, unknown>;
+      expect(body500).toMatchObject({
+        errorType: 'unexpected_server_error',
+        correlationId: 'route-unexpected-500',
+      });
+      expect(String(body500.error)).not.toContain(sampleBrief);
+
+      // Verify zero access tokens, API keys, or client brief leaked across all logs
+      const allLogs = loggedLines.join('\n');
+      expect(allLogs).not.toContain(sensitiveToken);
+      expect(allLogs).not.toContain('AIzaSyTEST_ROUTE_SECRET_789');
+      expect(allLogs).not.toContain(sampleBrief);
     } finally {
       logSpy.mockRestore();
       if (server) {

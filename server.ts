@@ -15,6 +15,8 @@ import {
   evaluateVoiceFollowUpWithGemini,
   getConfiguredModel,
   isCustomModelConfigured,
+  isGeminiProviderError,
+  isGeminiResponseProcessingError,
   runClarityCoordinationChat,
 } from './server/geminiService.ts';
 import {
@@ -329,12 +331,42 @@ export async function createApp(httpServer?: http.Server) {
         );
         res.json({ analysis });
       } catch (err) {
-        const status = (err as { statusCode?: number }).statusCode || 502;
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Unable to complete brief analysis at this time.';
-        res.status(status).json({ error: message });
+        if (isGeminiResponseProcessingError(err)) {
+          res.status(err.statusCode).json({
+            error: err.message,
+            errorType: 'response_processing',
+            errorCategory: err.category,
+            processingStage: err.processingStage,
+            correlationId: err.correlationId || aiContext.correlationId,
+          });
+          return;
+        }
+
+        if (isGeminiProviderError(err)) {
+          const status = err.statusCode || 502;
+          res.status(status).json({
+            error: err.message,
+            errorType: 'provider',
+            errorCategory: err.category,
+            correlationId: err.correlationId || aiContext.correlationId,
+          });
+          return;
+        }
+
+        console.error(
+          JSON.stringify({
+            event: 'analyze_brief_unexpected_error',
+            correlationId: aiContext.correlationId,
+            route: req.path,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+            mappedStatus: 500,
+          }),
+        );
+        res.status(500).json({
+          error: 'An unexpected server error occurred while analyzing the project brief.',
+          errorType: 'unexpected_server_error',
+          correlationId: aiContext.correlationId,
+        });
       }
     },
   );

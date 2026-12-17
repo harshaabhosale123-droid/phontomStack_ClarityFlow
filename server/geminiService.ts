@@ -44,11 +44,73 @@ export type GeminiErrorCategory =
   | 'timeout'
   | 'upstream_error';
 
+export type GeminiResponseProcessingStage =
+  | 'extract_text'
+  | 'parse_json'
+  | 'validate_schema'
+  | 'sanitize_partial'
+  | 'verify_analysis';
+
+export type GeminiResponseProcessingCategory =
+  | 'empty_response'
+  | 'malformed_json'
+  | 'unexpected_response_structure'
+  | 'partial_sanitization_failed'
+  | 'evidence_verification_failed';
+
 export type MappedGeminiError = Error & {
   statusCode?: number;
   category?: GeminiErrorCategory;
   correlationId?: string;
+  errorSource?: 'provider';
 };
+
+export class GeminiResponseProcessingError extends Error {
+  readonly statusCode: number;
+  readonly category: GeminiResponseProcessingCategory;
+  readonly processingStage: GeminiResponseProcessingStage;
+  readonly correlationId: string;
+  readonly errorSource = 'response_processing' as const;
+
+  constructor(params: {
+    message: string;
+    statusCode: number;
+    category: GeminiResponseProcessingCategory;
+    processingStage: GeminiResponseProcessingStage;
+    correlationId: string;
+  }) {
+    super(params.message);
+    this.name = 'GeminiResponseProcessingError';
+    this.statusCode = params.statusCode;
+    this.category = params.category;
+    this.processingStage = params.processingStage;
+    this.correlationId = params.correlationId;
+  }
+}
+
+export function isGeminiResponseProcessingError(
+  err: unknown,
+): err is GeminiResponseProcessingError {
+  if (err instanceof GeminiResponseProcessingError) {
+    return true;
+  }
+  return (
+    isRecord(err) &&
+    err.errorSource === 'response_processing' &&
+    typeof err.statusCode === 'number' &&
+    typeof err.category === 'string' &&
+    typeof err.processingStage === 'string'
+  );
+}
+
+export function isGeminiProviderError(err: unknown): err is MappedGeminiError {
+  return (
+    isRecord(err) &&
+    err.errorSource === 'provider' &&
+    typeof err.statusCode === 'number' &&
+    typeof err.category === 'string'
+  );
+}
 
 interface ExtractedGeminiErrorMetadata {
   httpStatus?: number;
@@ -491,6 +553,32 @@ function logGeminiFailure(params: {
   console.error(JSON.stringify(payload));
 }
 
+function logGeminiResponseProcessingFailure(params: {
+  correlationId: string;
+  route: string;
+  operation: string;
+  model: string;
+  processingStage: GeminiResponseProcessingStage;
+  errorCategory: GeminiResponseProcessingCategory;
+  errorName: string;
+  mappedStatus: number;
+  elapsedMs: number;
+}): void {
+  const payload = {
+    event: 'gemini_response_processing_failure',
+    correlationId: params.correlationId,
+    route: params.route,
+    operation: params.operation,
+    model: params.model,
+    processingStage: params.processingStage,
+    errorCategory: params.errorCategory,
+    errorName: params.errorName,
+    mappedStatus: params.mappedStatus,
+    elapsedMs: params.elapsedMs,
+  };
+  console.error(JSON.stringify(payload));
+}
+
 function createGeminiClient(operation: string, context?: GeminiCallContext): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -503,6 +591,7 @@ function createGeminiClient(operation: string, context?: GeminiCallContext): Goo
     missingErr.statusCode = 503;
     missingErr.category = 'missing_configuration';
     missingErr.correlationId = correlationId;
+    missingErr.errorSource = 'provider';
 
     logGeminiFailure({
       correlationId,
@@ -549,6 +638,7 @@ export function mapGeminiError(err: unknown, correlationId?: string): MappedGemi
   const out = new Error(sanitizeMessageForCategory(meta, model)) as MappedGeminiError;
   out.statusCode = meta.mappedStatus;
   out.category = meta.category;
+  out.errorSource = 'provider';
   if (correlationId) {
     out.correlationId = correlationId;
   }
@@ -649,10 +739,11 @@ function stripJsonCodeFences(raw: string): string {
     .trim();
 }
 
-function extractInteractionText(interaction: {
-  output_text?: string;
-  steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
-}): string {
+function extractInteractionText(interaction: unknown): string {
+  if (!isRecord(interaction)) {
+    return '';
+  }
+
   const direct = typeof interaction.output_text === 'string' ? interaction.output_text.trim() : '';
   if (direct) {
     return direct;
@@ -868,12 +959,51 @@ const ANALYSIS_JSON_SCHEMA = {
   ],
 };
 
+function buildAndLogResponseProcessingError(params: {
+  correlationId: string;
+  route: string;
+  operation: string;
+  model: string;
+  processingStage: GeminiResponseProcessingStage;
+  errorCategory: GeminiResponseProcessingCategory;
+  errorName: string;
+  mappedStatus: number;
+  message: string;
+  elapsedMs: number;
+}): GeminiResponseProcessingError {
+  logGeminiResponseProcessingFailure({
+    correlationId: params.correlationId,
+    route: params.route,
+    operation: params.operation,
+    model: params.model,
+    processingStage: params.processingStage,
+    errorCategory: params.errorCategory,
+    errorName: params.errorName,
+    mappedStatus: params.mappedStatus,
+    elapsedMs: params.elapsedMs,
+  });
+
+  return new GeminiResponseProcessingError({
+    message: params.message,
+    statusCode: params.mappedStatus,
+    category: params.errorCategory,
+    processingStage: params.processingStage,
+    correlationId: params.correlationId,
+  });
+}
+
 export async function analyzeProjectBrief(
   originalClientRequest: string,
   projectName?: string,
   context?: GeminiCallContext,
 ): Promise<StructuredAnalysis> {
-  const ai = createGeminiClient('analyzeProjectBrief', context);
+  const startTime = Date.now();
+  const correlationId = context?.correlationId || crypto.randomUUID();
+  const route = context?.route || 'analyzeProjectBrief';
+  const operation = 'analyzeProjectBrief';
+  const resolvedContext: GeminiCallContext = { correlationId, route };
+
+  const ai = createGeminiClient(operation, resolvedContext);
   const model = getConfiguredModel();
 
   const serializedInput = JSON.stringify(
@@ -901,12 +1031,23 @@ export async function analyzeProjectBrief(
           schema: ANALYSIS_JSON_SCHEMA,
         },
       }),
-    { operation: 'analyzeProjectBrief', context },
+    { operation, context: resolvedContext },
   );
 
   const rawText = extractInteractionText(interaction);
   if (!rawText) {
-    throw new Error('Gemini returned an empty response.');
+    throw buildAndLogResponseProcessingError({
+      correlationId,
+      route,
+      operation,
+      model,
+      processingStage: 'extract_text',
+      errorCategory: 'empty_response',
+      errorName: 'GeminiResponseProcessingError',
+      mappedStatus: 422,
+      message: 'Gemini returned an empty analysis response. Please retry your brief analysis.',
+      elapsedMs: Date.now() - startTime,
+    });
   }
 
   const text = stripJsonCodeFences(rawText);
@@ -914,21 +1055,75 @@ export async function analyzeProjectBrief(
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(text);
-  } catch {
-    throw new Error('Gemini returned malformed JSON that could not be parsed.');
+  } catch (err) {
+    throw buildAndLogResponseProcessingError({
+      correlationId,
+      route,
+      operation,
+      model,
+      processingStage: 'parse_json',
+      errorCategory: 'malformed_json',
+      errorName: err instanceof Error ? err.name : 'SyntaxError',
+      mappedStatus: 422,
+      message: 'Gemini returned malformed JSON for the brief analysis. Please retry.',
+      elapsedMs: Date.now() - startTime,
+    });
   }
 
   const validated = RawAnalysisSchema.safeParse(parsedJson);
   if (!validated.success) {
     if (parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
-      return sanitizePartialAiAnalysis(originalClientRequest, parsedJson);
+      try {
+        return sanitizePartialAiAnalysis(originalClientRequest, parsedJson);
+      } catch (err) {
+        throw buildAndLogResponseProcessingError({
+          correlationId,
+          route,
+          operation,
+          model,
+          processingStage: 'sanitize_partial',
+          errorCategory: 'partial_sanitization_failed',
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+          mappedStatus: 422,
+          message:
+            'Gemini returned an incomplete analysis that failed safety normalization. Please retry.',
+          elapsedMs: Date.now() - startTime,
+        });
+      }
     }
-    throw new Error(
-      `Analysis schema validation failed: ${validated.error.issues[0]?.message ?? 'invalid structure'}`,
-    );
+
+    throw buildAndLogResponseProcessingError({
+      correlationId,
+      route,
+      operation,
+      model,
+      processingStage: 'validate_schema',
+      errorCategory: 'unexpected_response_structure',
+      errorName: validated.error.name || 'ZodError',
+      mappedStatus: 422,
+      message:
+        'Gemini returned an unexpected analysis structure that could not be processed. Please retry.',
+      elapsedMs: Date.now() - startTime,
+    });
   }
 
-  return sanitizeAndVerifyAnalysis(originalClientRequest, validated.data);
+  try {
+    return sanitizeAndVerifyAnalysis(originalClientRequest, validated.data);
+  } catch (err) {
+    throw buildAndLogResponseProcessingError({
+      correlationId,
+      route,
+      operation,
+      model,
+      processingStage: 'verify_analysis',
+      errorCategory: 'evidence_verification_failed',
+      errorName: err instanceof Error ? err.name : 'UnknownError',
+      mappedStatus: 422,
+      message:
+        'Gemini analysis failed evidence verification checks. Please retry your brief analysis.',
+      elapsedMs: Date.now() - startTime,
+    });
+  }
 }
 
 const SCOPE_GUARD_SYSTEM_INSTRUCTION = `You are ClarityFlow's Scope Guard Engine protecting freelancers from unapproved scope creep.
