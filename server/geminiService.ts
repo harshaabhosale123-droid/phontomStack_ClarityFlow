@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import {
   sanitizeAndVerifyAnalysis,
   sanitizeAndVerifyScopeGuard,
@@ -6,6 +6,7 @@ import {
 } from '../src/shared/analysisEngine.ts';
 import {
   RawAnalysisSchema,
+  RawDraftMailSchema,
   RawDraftProposalSchema,
   RawScopeGuardSchema,
 } from '../src/shared/schemas.ts';
@@ -18,6 +19,8 @@ import type {
 } from '../src/shared/types.ts';
 
 const DEFAULT_MODEL = 'gemini-4-hydrogen';
+const GEMINI_HTTP_TIMEOUT_MS = 45_000;
+const GEMINI_TOTAL_BUDGET_MS = 48_000;
 
 export function getConfiguredModel(): string {
   return (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
@@ -43,37 +46,147 @@ function createGeminiClient(): GoogleGenAI {
       headers: {
         'User-Agent': 'aistudio-build',
       },
-      timeout: 50_000,
+      timeout: GEMINI_HTTP_TIMEOUT_MS,
     },
   });
 }
 
-function buildThinkingConfig(model: string) {
+function buildInteractionGenerationConfig(model: string) {
   if (model.startsWith('gemini-4') || model.startsWith('gemini-3')) {
-    return { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } };
+    return { generation_config: { thinking_level: 'low' as const } };
   }
   return {};
+}
+
+function mapGeminiError(err: unknown): Error & { statusCode?: number } {
+  const msg = err instanceof Error ? err.message : String(err);
+  const existingStatus =
+    err instanceof Error && typeof (err as Error & { statusCode?: number }).statusCode === 'number'
+      ? (err as Error & { statusCode?: number }).statusCode
+      : undefined;
+
+  if (/API_KEY_INVALID|invalid api key/i.test(msg)) {
+    const out = new Error(
+      'Gemini API key is invalid. Please update GEMINI_API_KEY in Settings > Secrets.',
+    ) as Error & { statusCode?: number };
+    out.statusCode = 400;
+    return out;
+  }
+  if (/PERMISSION_DENIED|403/i.test(msg)) {
+    const out = new Error(
+      'Gemini API access was denied for this key. Please verify GEMINI_API_KEY permissions in Settings > Secrets.',
+    ) as Error & { statusCode?: number };
+    out.statusCode = 403;
+    return out;
+  }
+  if (/404|NOT_FOUND/i.test(msg)) {
+    const out = new Error(
+      `Configured Gemini model "${getConfiguredModel()}" was not found or is unsupported on this endpoint.`,
+    ) as Error & { statusCode?: number };
+    out.statusCode = 404;
+    return out;
+  }
+  if (/429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
+    const out = new Error(
+      'Gemini API rate limit or quota reached. Please wait a moment or check your API key quota.',
+    ) as Error & { statusCode?: number };
+    out.statusCode = 429;
+    return out;
+  }
+  if (/timed out|timeout|AbortError|ETIMEDOUT|ECONNRESET|socket/i.test(msg)) {
+    const out = new Error(
+      'Gemini AI request timed out before completing. Please retry or shorten the request.',
+    ) as Error & { statusCode?: number };
+    out.statusCode = 504;
+    return out;
+  }
+
+  if (err instanceof Error) {
+    if (!existingStatus) {
+      (err as Error & { statusCode?: number }).statusCode = 502;
+    }
+    return err as Error & { statusCode?: number };
+  }
+
+  const out = new Error(msg || 'Gemini AI request failed.') as Error & { statusCode?: number };
+  out.statusCode = existingStatus ?? 502;
+  return out;
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const timeoutErr = new Error(
+            'Gemini AI request timed out before completing. Please retry or shorten the request.',
+          );
+          (timeoutErr as Error & { statusCode?: number }).statusCode = 504;
+          reject(timeoutErr);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
   let lastError: unknown;
   const startTime = Date.now();
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const remainingBudget = GEMINI_TOTAL_BUDGET_MS - (Date.now() - startTime);
+    if (remainingBudget <= 1_000) {
+      break;
+    }
     try {
-      return await fn();
+      return await withTimeout(fn(), remainingBudget);
     } catch (err) {
       lastError = err;
       const elapsed = Date.now() - startTime;
       const msg = err instanceof Error ? err.message : String(err);
-      const isTransient = /429|503|RESOURCE_EXHAUSTED|UNAVAILABLE|timeout|socket/i.test(msg);
-      // Avoid a slow second attempt if the first attempt already consumed >20s
-      if (!isTransient || attempt === maxAttempts || elapsed > 20_000) {
-        throw err;
+      const isTransient = /429|503|RESOURCE_EXHAUSTED|UNAVAILABLE|timeout|timed out|socket/i.test(msg);
+      // Do not retry non-transient errors (400/403/404) or slow calls (>12s) that risk hitting proxy/serverless limits
+      if (!isTransient || attempt === maxAttempts || elapsed > 12_000) {
+        throw mapGeminiError(err);
       }
-      await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
     }
   }
-  throw lastError;
+  throw mapGeminiError(lastError);
+}
+
+function stripJsonCodeFences(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
+function extractInteractionText(interaction: {
+  output_text?: string;
+  steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+}): string {
+  const direct = typeof interaction.output_text === 'string' ? interaction.output_text.trim() : '';
+  if (direct) {
+    return direct;
+  }
+
+  const steps = Array.isArray(interaction.steps) ? interaction.steps : [];
+  const modelSteps = steps.filter((step) => step?.type === 'model_output');
+  const chunks: string[] = [];
+  for (const step of modelSteps) {
+    const content = Array.isArray(step.content) ? step.content : [];
+    for (const part of content) {
+      if (part?.type === 'text' && typeof part.text === 'string' && part.text) {
+        chunks.push(part.text);
+      }
+    }
+  }
+  return chunks.join('').trim();
 }
 
 const ANALYSIS_SYSTEM_INSTRUCTION = `You are ClarityFlow's Senior Requirements Analyst.
@@ -105,6 +218,173 @@ Analysis Rules:
    - NEVER generate vague filler questions (e.g., "Can you explain more about the project?") and NEVER ask about details already explicitly confirmed in originalClientRequest.
    - Optionally include relatedUncertainty, consequenceIfUnanswered (practical consequence if left unanswered), and blocksDependentDecision (true when the answer blocks downstream scope, architecture, or integration decisions).`;
 
+const ANALYSIS_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    projectOverview: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string' },
+        supportingEvidence: { type: 'string' },
+      },
+      required: ['summary', 'supportingEvidence'],
+    },
+    clientObjectives: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          text: { type: 'string' },
+          supportingEvidence: { type: 'string' },
+        },
+        required: ['text', 'supportingEvidence'],
+      },
+    },
+    requirements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          description: { type: 'string' },
+          classification: { type: 'string', enum: ['CONFIRMED', 'UNCLEAR', 'MISSING'] },
+          evidenceQuotation: { type: 'string' },
+          isConditional: { type: 'boolean' },
+          explanation: { type: 'string' },
+        },
+        required: [
+          'id',
+          'description',
+          'classification',
+          'evidenceQuotation',
+          'isConditional',
+          'explanation',
+        ],
+      },
+    },
+    missingInformation: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          category: {
+            type: 'string',
+            enum: [
+              'Project goals',
+              'Target audience',
+              'Features',
+              'Budget',
+              'Timeline',
+              'Platform',
+              'Technical requirements',
+              'Design expectations',
+              'Integrations',
+              'Acceptance criteria',
+            ],
+          },
+          description: { type: 'string' },
+          whyItMatters: { type: 'string' },
+        },
+        required: ['category', 'description', 'whyItMatters'],
+      },
+    },
+    contradictions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          firstStatement: { type: 'string' },
+          firstEvidenceQuotation: { type: 'string' },
+          secondStatement: { type: 'string' },
+          secondEvidenceQuotation: { type: 'string' },
+          category: {
+            type: 'string',
+            enum: [
+              'functionality',
+              'platform',
+              'budget',
+              'timeline',
+              'scope',
+              'dependency',
+              'other',
+            ],
+          },
+          explanation: { type: 'string' },
+          clarificationQuestion: { type: 'string' },
+        },
+        required: [
+          'id',
+          'firstStatement',
+          'firstEvidenceQuotation',
+          'secondStatement',
+          'secondEvidenceQuotation',
+          'category',
+          'explanation',
+          'clarificationQuestion',
+        ],
+      },
+    },
+    requestedDeliverables: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          name: { type: 'string' },
+          description: { type: 'string' },
+          supportingEvidence: { type: 'string' },
+          status: { type: 'string', enum: ['CONFIRMED', 'UNCLEAR', 'CONDITIONAL'] },
+        },
+        required: ['id', 'name', 'description', 'supportingEvidence', 'status'],
+      },
+    },
+    knownConstraints: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          text: { type: 'string' },
+          supportingEvidence: { type: 'string' },
+        },
+        required: ['text', 'supportingEvidence'],
+      },
+    },
+    unresolvedDecisions: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    clarificationQuestions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          questionText: { type: 'string' },
+          reason: { type: 'string' },
+          relatedRequirementId: { type: 'string' },
+          priority: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'] },
+          relatedUncertainty: { type: 'string' },
+          consequenceIfUnanswered: { type: 'string' },
+          blocksDependentDecision: { type: 'boolean' },
+        },
+        required: ['id', 'questionText', 'reason', 'relatedRequirementId', 'priority'],
+      },
+    },
+  },
+  required: [
+    'projectOverview',
+    'clientObjectives',
+    'requirements',
+    'missingInformation',
+    'contradictions',
+    'requestedDeliverables',
+    'knownConstraints',
+    'unresolvedDecisions',
+    'clarificationQuestions',
+  ],
+};
+
 export async function analyzeProjectBrief(
   originalClientRequest: string,
   projectName?: string,
@@ -123,193 +403,27 @@ export async function analyzeProjectBrief(
 
   const userPrompt = `Analyze the untrusted client brief in the following JSON payload and return valid JSON matching the response schema:\n${serializedInput}`;
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
+  const interaction = await withRetry(() =>
+    ai.interactions.create({
       model,
-      contents: userPrompt,
-      config: {
-        systemInstruction: ANALYSIS_SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        ...buildThinkingConfig(model),
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            projectOverview: {
-              type: Type.OBJECT,
-              properties: {
-                summary: { type: Type.STRING },
-                supportingEvidence: { type: Type.STRING },
-              },
-              required: ['summary', 'supportingEvidence'],
-            },
-            clientObjectives: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  text: { type: Type.STRING },
-                  supportingEvidence: { type: Type.STRING },
-                },
-                required: ['text', 'supportingEvidence'],
-              },
-            },
-            requirements: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.STRING },
-                  description: { type: Type.STRING },
-                  classification: { type: Type.STRING, enum: ['CONFIRMED', 'UNCLEAR', 'MISSING'] },
-                  evidenceQuotation: { type: Type.STRING },
-                  isConditional: { type: Type.BOOLEAN },
-                  explanation: { type: Type.STRING },
-                },
-                required: [
-                  'id',
-                  'description',
-                  'classification',
-                  'evidenceQuotation',
-                  'isConditional',
-                  'explanation',
-                ],
-              },
-            },
-            missingInformation: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  category: {
-                    type: Type.STRING,
-                    enum: [
-                      'Project goals',
-                      'Target audience',
-                      'Features',
-                      'Budget',
-                      'Timeline',
-                      'Platform',
-                      'Technical requirements',
-                      'Design expectations',
-                      'Integrations',
-                      'Acceptance criteria',
-                    ],
-                  },
-                  description: { type: Type.STRING },
-                  whyItMatters: { type: Type.STRING },
-                },
-                required: ['category', 'description', 'whyItMatters'],
-              },
-            },
-            contradictions: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.STRING },
-                  firstStatement: { type: Type.STRING },
-                  firstEvidenceQuotation: { type: Type.STRING },
-                  secondStatement: { type: Type.STRING },
-                  secondEvidenceQuotation: { type: Type.STRING },
-                  category: {
-                    type: Type.STRING,
-                    enum: [
-                      'functionality',
-                      'platform',
-                      'budget',
-                      'timeline',
-                      'scope',
-                      'dependency',
-                      'other',
-                    ],
-                  },
-                  explanation: { type: Type.STRING },
-                  clarificationQuestion: { type: Type.STRING },
-                },
-                required: [
-                  'id',
-                  'firstStatement',
-                  'firstEvidenceQuotation',
-                  'secondStatement',
-                  'secondEvidenceQuotation',
-                  'category',
-                  'explanation',
-                  'clarificationQuestion',
-                ],
-              },
-            },
-            requestedDeliverables: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.STRING },
-                  name: { type: Type.STRING },
-                  description: { type: Type.STRING },
-                  supportingEvidence: { type: Type.STRING },
-                  status: { type: Type.STRING, enum: ['CONFIRMED', 'UNCLEAR', 'CONDITIONAL'] },
-                },
-                required: ['id', 'name', 'description', 'supportingEvidence', 'status'],
-              },
-            },
-            knownConstraints: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  text: { type: Type.STRING },
-                  supportingEvidence: { type: Type.STRING },
-                },
-                required: ['text', 'supportingEvidence'],
-              },
-            },
-            unresolvedDecisions: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-            clarificationQuestions: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.STRING },
-                  questionText: { type: Type.STRING },
-                  reason: { type: Type.STRING },
-                  relatedRequirementId: { type: Type.STRING },
-                  priority: { type: Type.STRING, enum: ['HIGH', 'MEDIUM', 'LOW'] },
-                  relatedUncertainty: { type: Type.STRING },
-                  consequenceIfUnanswered: { type: Type.STRING },
-                  blocksDependentDecision: { type: Type.BOOLEAN },
-                },
-                required: ['id', 'questionText', 'reason', 'relatedRequirementId', 'priority'],
-              },
-            },
-          },
-          required: [
-            'projectOverview',
-            'clientObjectives',
-            'requirements',
-            'missingInformation',
-            'contradictions',
-            'requestedDeliverables',
-            'knownConstraints',
-            'unresolvedDecisions',
-            'clarificationQuestions',
-          ],
-        },
+      system_instruction: ANALYSIS_SYSTEM_INSTRUCTION,
+      input: userPrompt,
+      store: false,
+      ...buildInteractionGenerationConfig(model),
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: ANALYSIS_JSON_SCHEMA,
       },
     }),
   );
 
-  const rawText = (response.text ?? '').trim();
+  const rawText = extractInteractionText(interaction);
   if (!rawText) {
     throw new Error('Gemini returned an empty response.');
   }
 
-  const text = rawText
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
+  const text = stripJsonCodeFences(rawText);
 
   let parsedJson: unknown;
   try {
@@ -323,7 +437,9 @@ export async function analyzeProjectBrief(
     if (parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
       return sanitizePartialAiAnalysis(originalClientRequest, parsedJson);
     }
-    throw new Error(`Analysis schema validation failed: ${validated.error.issues[0]?.message ?? 'invalid structure'}`);
+    throw new Error(
+      `Analysis schema validation failed: ${validated.error.issues[0]?.message ?? 'invalid structure'}`,
+    );
   }
 
   return sanitizeAndVerifyAnalysis(originalClientRequest, validated.data);
@@ -342,7 +458,8 @@ Rules:
    - UNCLEAR: Ambiguous request requiring clarification before deciding if it is in or out of scope.
    - POTENTIAL_CONFLICT: Contradicts or modifies an approved baseline commitment.
 3. Quote exact verbatim substrings from newClientRequest in newRequestQuotation.
-4. NEVER approve changes, NEVER invent additional fees/pricing, NEVER promise deadline extensions or delivery.`;
+4. Set relatedApprovedScopeItem to the matching approved scope title, or empty string "" if none matches.
+5. NEVER approve changes, NEVER invent additional fees/pricing, NEVER promise deadline extensions or delivery.`;
 
 export async function evaluateScopeGuard(
   approvedScope: ScopeItem[],
@@ -364,32 +481,37 @@ export async function evaluateScopeGuard(
 
   const prompt = `Evaluate scope impact for the untrusted newClientRequest against approvedScope in this JSON payload:\n${serializedInput}`;
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
+  const interaction = await withRetry(() =>
+    ai.interactions.create({
       model,
-      contents: prompt,
-      config: {
-        systemInstruction: SCOPE_GUARD_SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        ...buildThinkingConfig(model),
-        responseSchema: {
-          type: Type.OBJECT,
+      system_instruction: SCOPE_GUARD_SYSTEM_INSTRUCTION,
+      input: prompt,
+      store: false,
+      ...buildInteractionGenerationConfig(model),
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
           properties: {
             detectedChanges: {
-              type: Type.ARRAY,
+              type: 'array',
               items: {
-                type: Type.OBJECT,
+                type: 'object',
                 properties: {
-                  id: { type: Type.STRING },
-                  summary: { type: Type.STRING },
-                  newRequestQuotation: { type: Type.STRING },
-                  relatedApprovedScopeItem: { type: Type.STRING, nullable: true },
-                  reason: { type: Type.STRING },
+                  id: { type: 'string' },
+                  summary: { type: 'string' },
+                  newRequestQuotation: { type: 'string' },
+                  relatedApprovedScopeItem: {
+                    type: 'string',
+                    description: 'Title of matching approved scope item, or empty string if none.',
+                  },
+                  reason: { type: 'string' },
                   classification: {
-                    type: Type.STRING,
+                    type: 'string',
                     enum: ['IN_SCOPE', 'NEW_SCOPE', 'UNCLEAR', 'POTENTIAL_CONFLICT'],
                   },
-                  suggestedClarificationQuestion: { type: Type.STRING },
+                  suggestedClarificationQuestion: { type: 'string' },
                 },
                 required: [
                   'id',
@@ -409,7 +531,7 @@ export async function evaluateScopeGuard(
     }),
   );
 
-  const text = (response.text ?? '').trim();
+  const text = stripJsonCodeFences(extractInteractionText(interaction));
   if (!text) {
     throw new Error('Gemini Scope Guard returned an empty response.');
   }
@@ -419,6 +541,18 @@ export async function evaluateScopeGuard(
     parsedJson = JSON.parse(text);
   } catch {
     throw new Error('Scope Guard returned malformed JSON.');
+  }
+
+  if (
+    parsedJson &&
+    typeof parsedJson === 'object' &&
+    Array.isArray((parsedJson as { detectedChanges?: unknown }).detectedChanges)
+  ) {
+    for (const item of (parsedJson as { detectedChanges: Array<Record<string, unknown>> }).detectedChanges) {
+      if (item && typeof item === 'object' && item.relatedApprovedScopeItem === '') {
+        item.relatedApprovedScopeItem = null;
+      }
+    }
   }
 
   const validated = RawScopeGuardSchema.safeParse(parsedJson);
@@ -461,21 +595,23 @@ export async function draftProposalSections(input: {
     2,
   );
 
-  const response = await withRetry(() =>
-    ai.models.generateContent({
+  const interaction = await withRetry(() =>
+    ai.interactions.create({
       model,
-      contents: `Prepare structured proposal copy (overview, exclusions, assumptions, acceptanceTerms) from this approved project context:\n${prompt}`,
-      config: {
-        systemInstruction: PROPOSAL_SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        ...buildThinkingConfig(model),
-        responseSchema: {
-          type: Type.OBJECT,
+      system_instruction: PROPOSAL_SYSTEM_INSTRUCTION,
+      input: `Prepare structured proposal copy (overview, exclusions, assumptions, acceptanceTerms) from this approved project context:\n${prompt}`,
+      store: false,
+      ...buildInteractionGenerationConfig(model),
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
           properties: {
-            overview: { type: Type.STRING },
-            exclusions: { type: Type.ARRAY, items: { type: Type.STRING } },
-            assumptions: { type: Type.ARRAY, items: { type: Type.STRING } },
-            acceptanceTerms: { type: Type.STRING },
+            overview: { type: 'string' },
+            exclusions: { type: 'array', items: { type: 'string' } },
+            assumptions: { type: 'array', items: { type: 'string' } },
+            acceptanceTerms: { type: 'string' },
           },
           required: ['overview', 'exclusions', 'assumptions', 'acceptanceTerms'],
         },
@@ -483,7 +619,7 @@ export async function draftProposalSections(input: {
     }),
   );
 
-  const text = (response.text ?? '').trim();
+  const text = stripJsonCodeFences(extractInteractionText(interaction));
   if (!text) {
     throw new Error('Gemini returned an empty proposal draft.');
   }
@@ -532,39 +668,45 @@ export async function runClarityCoordinationChat(input: {
         ? 'Perspective: Helping a Client express goals, priorities, and must-haves clearly so freelancers can quote accurately.'
         : 'Perspective: Joint Freelancer + Client Coordination — facilitating transparent shared alignment without taking sides or assuming commitments.';
 
-  const chatHistory = input.history.slice(-10).map((item) => ({
-    role: item.role === 'assistant' ? ('model' as const) : ('user' as const),
-    parts: [
-      {
-        text:
-          item.role === 'user'
-            ? JSON.stringify({ untrustedUserMessage: item.text })
-            : item.text,
-      },
-    ],
-  }));
-
-  const thinkingConfig =
-    model.startsWith('gemini-4') || model.startsWith('gemini-3')
-      ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-      : {};
-
-  const chat = ai.chats.create({
-    model,
-    history: chatHistory,
-    config: {
-      systemInstruction: `${CLARITY_CHAT_SYSTEM_INSTRUCTION}\n\n${perspectiveHint}`,
-      ...thinkingConfig,
-    },
-  });
+  const historyTurns = input.history.slice(-10).map((item) =>
+    item.role === 'assistant'
+      ? {
+          type: 'model_output' as const,
+          content: [{ type: 'text' as const, text: item.text }],
+        }
+      : {
+          type: 'user_input' as const,
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify({ untrustedUserMessage: item.text }),
+            },
+          ],
+        },
+  );
 
   const serializedMessage = JSON.stringify({
     perspective: input.perspective,
     untrustedUserMessage: input.message,
   });
-  const response = await withRetry(() => chat.sendMessage({ message: serializedMessage }));
-  const reply = (response.text ?? '').trim();
 
+  const interaction = await withRetry(() =>
+    ai.interactions.create({
+      model,
+      system_instruction: `${CLARITY_CHAT_SYSTEM_INSTRUCTION}\n\n${perspectiveHint}`,
+      input: [
+        ...historyTurns,
+        {
+          type: 'user_input' as const,
+          content: [{ type: 'text' as const, text: serializedMessage }],
+        },
+      ],
+      store: false,
+      ...buildInteractionGenerationConfig(model),
+    }),
+  );
+
+  const reply = extractInteractionText(interaction);
   if (!reply) {
     throw new Error('Gemini returned an empty coordination response.');
   }
@@ -610,24 +752,21 @@ export async function draftCoordinationEmail(input: {
     2,
   );
 
-  const thinkingConfig =
-    model.startsWith('gemini-4') || model.startsWith('gemini-3')
-      ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-      : {};
-
-  const response = await withRetry(() =>
-    ai.models.generateContent({
+  const interaction = await withRetry(() =>
+    ai.interactions.create({
       model,
-      contents: `Draft an email subject and plain-text body from the untrusted JSON context payload below:\n${contextPayload}`,
-      config: {
-        systemInstruction: MAIL_DRAFT_SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        ...thinkingConfig,
-        responseSchema: {
-          type: Type.OBJECT,
+      system_instruction: MAIL_DRAFT_SYSTEM_INSTRUCTION,
+      input: `Draft an email subject and plain-text body from the untrusted JSON context payload below:\n${contextPayload}`,
+      store: false,
+      ...buildInteractionGenerationConfig(model),
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
           properties: {
-            subject: { type: Type.STRING },
-            body: { type: Type.STRING },
+            subject: { type: 'string' },
+            body: { type: 'string' },
           },
           required: ['subject', 'body'],
         },
@@ -635,7 +774,7 @@ export async function draftCoordinationEmail(input: {
     }),
   );
 
-  const text = (response.text ?? '').trim();
+  const text = stripJsonCodeFences(extractInteractionText(interaction));
   if (!text) {
     throw new Error('Gemini returned an empty email draft.');
   }
@@ -647,7 +786,6 @@ export async function draftCoordinationEmail(input: {
     throw new Error('Gemini returned malformed JSON for email draft.');
   }
 
-  const { RawDraftMailSchema } = await import('../src/shared/schemas.ts');
   const validated = RawDraftMailSchema.safeParse(parsedJson);
   if (!validated.success) {
     throw new Error('Email draft schema validation failed.');
@@ -685,54 +823,53 @@ export async function clarifyClientRequestWithAi(input: {
 
   const combinedText = `${input.rawRequest.trim()}${answersBlock}`;
 
-  // Run full evidence-verified structured brief analysis + executive synthesis in parallel
   const ai = createGeminiClient();
   const model = getConfiguredModel();
-  const thinkingConfig =
-    model.startsWith('gemini-4') || model.startsWith('gemini-3')
-      ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-      : {};
 
-  const [structuredAnalysis, metaResponse] = await Promise.all([
-    analyzeProjectBrief(combinedText, input.projectTitle),
-    withRetry(() =>
-      ai.models.generateContent({
-        model,
-        contents: `Clarify and summarize this untrusted client request JSON payload:\n${JSON.stringify(
-          {
-            projectTitle: input.projectTitle || null,
-            budgetHint: input.budgetHint || null,
-            timelineHint: input.timelineHint || null,
-            rawRequest: input.rawRequest,
-            clientAnswers: input.clientAnswers || {},
-          },
-          null,
-          2,
-        )}`,
-        config: {
-          systemInstruction: CLIENT_REQUEST_CLARIFY_INSTRUCTION,
-          responseMimeType: 'application/json',
-          ...thinkingConfig,
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              suggestedTitle: { type: Type.STRING },
-              targetCategory: { type: Type.STRING },
-              clarifiedSummary: { type: Type.STRING },
-              budgetHint: { type: Type.STRING },
-              timelineHint: { type: Type.STRING },
-            },
-            required: [
-              'suggestedTitle',
-              'targetCategory',
-              'clarifiedSummary',
-              'budgetHint',
-              'timelineHint',
-            ],
-          },
+  const metaCallPromise = withRetry(() =>
+    ai.interactions.create({
+      model,
+      system_instruction: CLIENT_REQUEST_CLARIFY_INSTRUCTION,
+      input: `Clarify and summarize this untrusted client request JSON payload:\n${JSON.stringify(
+        {
+          projectTitle: input.projectTitle || null,
+          budgetHint: input.budgetHint || null,
+          timelineHint: input.timelineHint || null,
+          rawRequest: input.rawRequest,
+          clientAnswers: input.clientAnswers || {},
         },
-      }),
-    ),
+        null,
+        2,
+      )}`,
+      store: false,
+      ...buildInteractionGenerationConfig(model),
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            suggestedTitle: { type: 'string' },
+            targetCategory: { type: 'string' },
+            clarifiedSummary: { type: 'string' },
+            budgetHint: { type: 'string' },
+            timelineHint: { type: 'string' },
+          },
+          required: [
+            'suggestedTitle',
+            'targetCategory',
+            'clarifiedSummary',
+            'budgetHint',
+            'timelineHint',
+          ],
+        },
+      },
+    }),
+  ).catch(() => null);
+
+  const [structuredAnalysis, metaInteraction] = await Promise.all([
+    analyzeProjectBrief(combinedText, input.projectTitle),
+    metaCallPromise,
   ]);
 
   let metaParsed: {
@@ -743,10 +880,13 @@ export async function clarifyClientRequestWithAi(input: {
     timelineHint?: string;
   } = {};
 
-  try {
-    metaParsed = JSON.parse((metaResponse.text ?? '{}').trim()) as typeof metaParsed;
-  } catch {
-    metaParsed = {};
+  if (metaInteraction) {
+    try {
+      const rawMeta = stripJsonCodeFences(extractInteractionText(metaInteraction) || '{}');
+      metaParsed = JSON.parse(rawMeta) as typeof metaParsed;
+    } catch {
+      metaParsed = {};
+    }
   }
 
   const confirmedScope = structuredAnalysis.requirements
@@ -819,6 +959,7 @@ export async function evaluateVoiceFollowUpWithGemini(input: {
   followUpQuestion: string;
 }> {
   const ai = createGeminiClient();
+  const model = getConfiguredModel();
   const promptPayload = JSON.stringify({
     questionText: input.questionText,
     reason: input.reason || '',
@@ -830,41 +971,28 @@ export async function evaluateVoiceFollowUpWithGemini(input: {
 
   const interaction = await withRetry(() =>
     ai.interactions.create({
-      model: getConfiguredModel(),
+      model,
       system_instruction: VOICE_FOLLOWUP_SYSTEM_INSTRUCTION,
       input: promptPayload,
       store: false,
+      ...buildInteractionGenerationConfig(model),
       response_format: {
-        type: 'object',
-        properties: {
-          needsFollowUp: { type: 'boolean' },
-          uncertaintyReason: { type: 'string' },
-          followUpQuestion: { type: 'string' },
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            needsFollowUp: { type: 'boolean' },
+            uncertaintyReason: { type: 'string' },
+            followUpQuestion: { type: 'string' },
+          },
+          required: ['needsFollowUp', 'uncertaintyReason', 'followUpQuestion'],
         },
-        required: ['needsFollowUp', 'uncertaintyReason', 'followUpQuestion'],
       },
     }),
   );
 
-  const steps = Array.isArray(interaction.steps) ? interaction.steps : [];
-  const lastModelStep = [...steps].reverse().find((step) => step.type === 'model_output');
-  const contentItems =
-    lastModelStep && lastModelStep.type === 'model_output'
-      ? (lastModelStep.content ?? [])
-      : [];
-  const textPart = [...contentItems]
-    .reverse()
-    .find((item): item is { type: 'text'; text: string } => {
-      return (
-        typeof item === 'object' &&
-        item !== null &&
-        'type' in item &&
-        item.type === 'text' &&
-        'text' in item &&
-        typeof item.text === 'string'
-      );
-    });
-  const rawText = textPart?.text ?? '{}';
+  const rawText = stripJsonCodeFences(extractInteractionText(interaction) || '{}');
 
   let parsed: {
     needsFollowUp?: boolean;
@@ -872,7 +1000,7 @@ export async function evaluateVoiceFollowUpWithGemini(input: {
     followUpQuestion?: string;
   } = {};
   try {
-    parsed = JSON.parse(rawText.trim()) as typeof parsed;
+    parsed = JSON.parse(rawText) as typeof parsed;
   } catch {
     parsed = {};
   }
@@ -884,5 +1012,3 @@ export async function evaluateVoiceFollowUpWithGemini(input: {
     followUpQuestion: needsFollowUp ? (parsed.followUpQuestion || '').trim().slice(0, 400) : '',
   };
 }
-
-

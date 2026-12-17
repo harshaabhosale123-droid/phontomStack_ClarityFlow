@@ -138,10 +138,14 @@ export function AiCoordinationChatSection({
     setInputValue('');
     setIsSending(true);
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 65_000);
+
     try {
       const response = await fetch('/api/public/clarity-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           perspective: chosenPerspective,
           history: conversationHistory,
@@ -175,12 +179,19 @@ export function AiCoordinationChatSection({
         },
       ]);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Unable to reach ClarityFlow coordination AI.',
-      );
+      if (err instanceof Error && err.name === 'AbortError') {
+        setErrorMessage(
+          'AI coordination chat timed out before responding. Please retry with a shorter message.',
+        );
+      } else {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'Unable to reach ClarityFlow coordination AI.',
+        );
+      }
     } finally {
+      clearTimeout(timer);
       setIsSending(false);
     }
   };

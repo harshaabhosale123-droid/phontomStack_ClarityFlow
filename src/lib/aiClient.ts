@@ -41,7 +41,16 @@ async function fetchJsonSafe<T>(
       ...init,
       signal: controller.signal,
     });
-    const data = (await res.json().catch(() => ({}))) as T;
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok && !data?.error) {
+      if (res.status === 504) {
+        (data as { error?: string }).error =
+          'AI server timed out before completing. Please retry or shorten your brief.';
+      } else if (res.status === 503) {
+        (data as { error?: string }).error =
+          'AI service is unavailable. Verify GEMINI_API_KEY configuration in server environment.';
+      }
+    }
     return { res, data };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
