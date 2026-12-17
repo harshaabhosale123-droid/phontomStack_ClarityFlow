@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -52,6 +53,19 @@ export async function createApp(httpServer?: http.Server) {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
+
+  function getAiCallContext(req: express.Request, res: express.Response) {
+    const headerId =
+      (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id'].trim()) ||
+      (typeof req.headers['x-vercel-id'] === 'string' && req.headers['x-vercel-id'].trim()) ||
+      '';
+    const correlationId = headerId || crypto.randomUUID();
+    res.setHeader('X-Correlation-Id', correlationId);
+    return {
+      correlationId,
+      route: req.path,
+    };
+  }
 
   app.use(express.json({ limit: '512kb' }));
 
@@ -270,19 +284,23 @@ export async function createApp(httpServer?: http.Server) {
       return;
     }
 
+    const aiContext = getAiCallContext(req, res);
     try {
-      const result = await runClarityCoordinationChat({
-        message: parsed.data.message,
-        perspective: parsed.data.perspective,
-        history: parsed.data.history,
-      });
+      const result = await runClarityCoordinationChat(
+        {
+          message: parsed.data.message,
+          perspective: parsed.data.perspective,
+          history: parsed.data.history,
+        },
+        aiContext,
+      );
       res.json(result);
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode || 502;
       const rawMessage =
         err instanceof Error ? err.message : 'Unable to complete coordination chat response.';
       const safeClientMessage =
-        status === 503
+        status === 503 && !process.env.GEMINI_API_KEY?.trim()
           ? 'Server Gemini API key is not configured in environment secrets.'
           : rawMessage;
       res.status(status).json({ error: safeClientMessage });
@@ -302,10 +320,12 @@ export async function createApp(httpServer?: http.Server) {
         return;
       }
 
+      const aiContext = getAiCallContext(req, res);
       try {
         const analysis = await analyzeProjectBrief(
           parsed.data.originalClientRequest,
           parsed.data.projectName,
+          aiContext,
         );
         res.json({ analysis });
       } catch (err) {
@@ -419,8 +439,9 @@ export async function createApp(httpServer?: http.Server) {
         return;
       }
 
+      const aiContext = getAiCallContext(req, res);
       try {
-        const evaluation = await evaluateVoiceFollowUpWithGemini(parsed.data);
+        const evaluation = await evaluateVoiceFollowUpWithGemini(parsed.data, aiContext);
         res.json({ evaluation });
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode || 502;
@@ -446,11 +467,13 @@ export async function createApp(httpServer?: http.Server) {
         return;
       }
 
+      const aiContext = getAiCallContext(req, res);
       try {
         const evaluation = await evaluateScopeGuard(
           parsed.data.approvedScope,
           parsed.data.newClientRequest,
           parsed.data.projectName,
+          aiContext,
         );
         res.json({ evaluation });
       } catch (err) {
@@ -477,8 +500,9 @@ export async function createApp(httpServer?: http.Server) {
         return;
       }
 
+      const aiContext = getAiCallContext(req, res);
       try {
-        const draft = await draftProposalSections(parsed.data);
+        const draft = await draftProposalSections(parsed.data, aiContext);
         res.json({ draft });
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode || 502;
@@ -502,8 +526,9 @@ export async function createApp(httpServer?: http.Server) {
         return;
       }
 
+      const aiContext = getAiCallContext(req, res);
       try {
-        const draft = await draftCoordinationEmail(parsed.data);
+        const draft = await draftCoordinationEmail(parsed.data, aiContext);
         res.json({ draft });
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode || 502;
@@ -590,8 +615,9 @@ export async function createApp(httpServer?: http.Server) {
         return;
       }
 
+      const aiContext = getAiCallContext(req, res);
       try {
-        const clarification = await clarifyClientRequestWithAi(parsed.data);
+        const clarification = await clarifyClientRequestWithAi(parsed.data, aiContext);
         res.json({ clarification });
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode || 502;

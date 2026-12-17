@@ -9,7 +9,17 @@ const { interactionsCreateMock, constructorOptionsSpy } = vi.hoisted(() => ({
 }));
 
 vi.mock('@google/genai', () => {
+  class MockApiError extends Error {
+    status: number;
+    constructor(opts: { message: string; status: number; name?: string }) {
+      super(opts.message);
+      this.name = opts.name || 'ApiError';
+      this.status = opts.status;
+    }
+  }
+
   return {
+    ApiError: MockApiError,
     GoogleGenAI: class MockGoogleGenAI {
       interactions = {
         create: interactionsCreateMock,
@@ -438,5 +448,234 @@ describe('ClarityFlow AI Integration & Timeout Reliability', () => {
       'utf8',
     );
     expect(aiClientSrc).toContain('AI_REQUEST_TIMEOUT_MS = 120_000');
+  });
+
+  it('extracts ApiError.status 503 across bundle boundaries, retries transients, and avoids 404 misclassification', async () => {
+    process.env.GEMINI_MODEL = 'gemini-3.8-flash';
+    const logSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      // Transient 503 ApiError-shaped object (without instanceof Error, status only, message mentions 404 id) followed by success
+      const crossBoundary503 = {
+        name: 'ApiError',
+        status: 503,
+        message: 'The model is overloaded on backend shard 404. Please try again later.',
+      };
+      interactionsCreateMock
+        .mockRejectedValueOnce(crossBoundary503)
+        .mockResolvedValueOnce({
+          output_text: 'Clarify deliverables before confirming kickoff.',
+        });
+
+      const okAfterRetry = await runClarityCoordinationChat(
+        {
+          message: 'Client wants an urgent redesign.',
+          perspective: 'freelancer',
+          history: [],
+        },
+        { correlationId: 'corr-retry-ok', route: '/api/public/clarity-chat' },
+      );
+
+      expect(okAfterRetry.reply).toContain('Clarify deliverables');
+      expect(okAfterRetry.model).toBe('gemini-3.8-flash');
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(2);
+
+      // Retry exhaustion on 3 consecutive 503 ApiErrors preserves 503 status (never 502 or 404)
+      interactionsCreateMock.mockReset();
+      const exhausted503 = Object.assign(
+        new Error('The model is currently overloaded (trace 404-edge).'),
+        { name: 'ApiError', status: 503 },
+      );
+      interactionsCreateMock
+        .mockRejectedValueOnce(exhausted503)
+        .mockRejectedValueOnce(exhausted503)
+        .mockRejectedValueOnce(exhausted503);
+
+      await expect(
+        analyzeProjectBrief('Need an online booking portal.', 'Booking App', {
+          correlationId: 'corr-503-exhausted',
+          route: '/api/ai/analyze-brief',
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 503,
+        category: 'upstream_unavailable',
+        message: expect.stringContaining('503'),
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(3);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('preserves 429, 403, 404, and network timeout statuses with accurate retry policies', async () => {
+    process.env.GEMINI_MODEL = 'gemini-3.8-flash';
+    const logSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      // 429 Resource Exhausted retries up to 3 attempts and preserves 429
+      const err429 = {
+        name: 'ApiError',
+        status: 429,
+        error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded.' },
+      };
+      interactionsCreateMock
+        .mockRejectedValueOnce(err429)
+        .mockRejectedValueOnce(err429)
+        .mockRejectedValueOnce(err429);
+
+      await expect(
+        draftProposalSections({
+          projectName: 'Portal',
+          clientName: 'Taylor',
+          confirmedScope: ['Auth flow'],
+          deliverables: ['Web portal'],
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 429,
+        category: 'rate_limited',
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(3);
+
+      // 403 Permission Denied does NOT retry and preserves 403
+      interactionsCreateMock.mockReset();
+      interactionsCreateMock.mockRejectedValueOnce({
+        name: 'ApiError',
+        status: 403,
+        message: 'Permission denied on project key.',
+      });
+      await expect(
+        evaluateScopeGuard(
+          [{ id: 'S-1', title: 'Landing page', description: 'One page' }],
+          'Add CRM sync',
+        ),
+      ).rejects.toMatchObject({
+        statusCode: 403,
+        category: 'permission_denied',
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(1);
+
+      // 404 Invalid Model does NOT retry and preserves 404 mentioning configured model
+      interactionsCreateMock.mockReset();
+      interactionsCreateMock.mockRejectedValueOnce({
+        name: 'ApiError',
+        status: 404,
+        message: 'Requested entity was not found.',
+      });
+      await expect(
+        draftCoordinationEmail({
+          projectName: 'Portal',
+          clientName: 'Taylor',
+          category: 'clarification',
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 404,
+        category: 'not_found',
+        message: expect.stringContaining('gemini-3.8-flash'),
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(1);
+
+      // Network timeout (AbortError / ETIMEDOUT) maps to 504 cleanly
+      interactionsCreateMock.mockReset();
+      const abortErr = Object.assign(new Error('The operation was aborted due to timeout'), {
+        name: 'AbortError',
+        cause: { code: 'ETIMEDOUT' },
+      });
+      interactionsCreateMock
+        .mockRejectedValueOnce(abortErr)
+        .mockRejectedValueOnce(abortErr);
+      await expect(
+        evaluateVoiceFollowUpWithGemini({
+          questionText: 'What is the target launch date?',
+          clientTranscript: 'Maybe next month.',
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 504,
+        category: 'timeout',
+      });
+      expect(interactionsCreateMock).toHaveBeenCalledTimes(2);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('logs safe structured diagnostics without exposing API keys or client content and propagates 503 on Express route', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaSyTEST_SUPER_SECRET_KEY_VALUE_123';
+    process.env.GEMINI_MODEL = 'gemini-3.8-flash';
+    const loggedLines: string[] = [];
+    const logSpy = vi.spyOn(console, 'error').mockImplementation((msg: unknown) => {
+      loggedLines.push(String(msg));
+    });
+
+    const app = await createApp();
+    let server: Server | undefined;
+    let baseUrl = '';
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server?.address();
+        if (addr && typeof addr === 'object') {
+          baseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    try {
+      const sensitiveClientText = 'PRIVATE_CLIENT_NDA_LAUNCH_BUDGET_95000';
+      const leakyUpstream503 = {
+        name: 'ApiError',
+        status: 503,
+        message: `Service unavailable for key AIzaSyTEST_SUPER_SECRET_KEY_VALUE_123 payload ${sensitiveClientText}`,
+      };
+      interactionsCreateMock
+        .mockRejectedValueOnce(leakyUpstream503)
+        .mockRejectedValueOnce(leakyUpstream503)
+        .mockRejectedValueOnce(leakyUpstream503);
+
+      const res = await fetch(`${baseUrl}/api/public/clarity-chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-request-id': 'req-diag-503',
+        },
+        body: JSON.stringify({
+          perspective: 'freelancer',
+          history: [],
+          message: sensitiveClientText,
+        }),
+      });
+
+      expect(res.status).toBe(503);
+      expect(res.headers.get('x-correlation-id')).toBe('req-diag-503');
+      const body = (await res.json()) as { error: string };
+      // Must report temporary upstream 503 rather than falsely claiming GEMINI_API_KEY is missing
+      expect(body.error).toContain('temporarily unavailable (503)');
+      expect(body.error).not.toContain('AIzaSyTEST');
+      expect(body.error).not.toContain(sensitiveClientText);
+
+      expect(loggedLines.length).toBeGreaterThanOrEqual(3);
+      const parsedLog = JSON.parse(loggedLines[0]) as Record<string, unknown>;
+      expect(parsedLog).toMatchObject({
+        event: 'gemini_api_failure',
+        correlationId: 'req-diag-503',
+        route: '/api/public/clarity-chat',
+        model: 'gemini-3.8-flash',
+        upstreamStatus: 503,
+        mappedStatus: 503,
+        sdkErrorName: 'ApiError',
+        errorCategory: 'upstream_unavailable',
+        retryAttempt: 1,
+        willRetry: true,
+      });
+      expect(typeof parsedLog.elapsedMs).toBe('number');
+
+      const serializedLogs = loggedLines.join('\n');
+      expect(serializedLogs).not.toContain('AIzaSyTEST');
+      expect(serializedLogs).not.toContain(sensitiveClientText);
+    } finally {
+      logSpy.mockRestore();
+      if (server) {
+        await new Promise<void>((resolve) => server!.close(() => resolve()));
+      }
+    }
   });
 });

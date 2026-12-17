@@ -48,7 +48,7 @@ async function fetchJsonSafe<T>(
           'AI server timed out before completing. Please retry or shorten your brief.';
       } else if (res.status === 503) {
         (data as { error?: string }).error =
-          'AI service is unavailable. Verify GEMINI_API_KEY configuration in server environment.';
+          'AI service is temporarily unavailable (503). Please try again shortly.';
       }
     }
     return { res, data };
